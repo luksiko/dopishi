@@ -6,29 +6,29 @@
     <description>Most recent updates for Dopishi</description>
     <language>en</language>
     <item>
-      <title>Dopishi 1.5.16 (Apple Silicon)</title>
-      <pubDate>Sat, 21 Nov 2026 12:55:36 +0500</pubDate>
+      <title>Dopishi 1.5.17 (Apple Silicon)</title>
+      <pubDate>Wed, 02 Dec 2026 17:07:28 +0500</pubDate>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
       <enclosure
-        url="https://github.com/luksiko/dopishi/releases/download/v1.5.16/Dopishi-1.5.16-arm64.zip"
-        sparkle:version="23"
-        sparkle:shortVersionString="1.5.16"
-        length="30137062"
+        url="https://github.com/luksiko/dopishi/releases/download/v1.5.17/Dopishi-1.5.17-arm64.zip"
+        sparkle:version="24"
+        sparkle:shortVersionString="1.5.17"
+        length="30558948"
         type="application/octet-stream"
-        sparkle:edSignature="4phawrDBd5y46x5QA8KUorfVSOi20cNM+GbVA6WL6T1c1HwAKgmbUtvcEnsBfh94P81cO5fDSV5pYAuPfy8XDg==" />
+        sparkle:edSignature="tb+eUFqLYCphvqezZhA8xpNKEPpdPo/HiWKp3BMdMOXxEg8x0aIfES7J1i1516DnM+K3xb5FJqn57HpFANGhAg==" />
     </item>
     <item>
-      <title>Dopishi 1.5.16</title>
-      <pubDate>Sat, 21 Nov 2026 12:55:36 +0500</pubDate>
+      <title>Dopishi 1.5.17</title>
+      <pubDate>Wed, 02 Dec 2026 17:07:28 +0500</pubDate>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <enclosure
-        url="https://github.com/luksiko/dopishi/releases/download/v1.5.16/Dopishi-1.5.16-universal.zip"
-        sparkle:version="23"
-        sparkle:shortVersionString="1.5.16"
-        length="35971973"
+        url="https://github.com/luksiko/dopishi/releases/download/v1.5.17/Dopishi-1.5.17-universal.zip"
+        sparkle:version="24"
+        sparkle:shortVersionString="1.5.17"
+        length="36481526"
         type="application/octet-stream"
-        sparkle:edSignature="9ssiFKqeYcG18ZqlhkzldEgh3c1ZZVbGT/77O0kphpyRZARybBprTgM6sNGWNzn6Sk83uLV818ldAQNij2t6CA==" />
+        sparkle:edSignature="m4mJjDRbzrki/1WO1CzTCzFyeF9yJJSnjoV07q6g94csVwCLXs/yXR0JdCoJi/OGpclPh5gUIjTFlzgUNQolCw==" />
     </item>
   </channel>
 </rss>
