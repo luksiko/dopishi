@@ -30,8 +30,12 @@
 	<true/>
 	<key>NSMainNibFile</key>
 	<string></string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Dopishi uses the microphone for voice dictation when you press the dictation key.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Dopishi uses on-device speech recognition to transcribe your voice dictation into text.</string>
 	<key>SUFeedURL</key>
 	<string>https://github.com/luksiko/dopishi/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>

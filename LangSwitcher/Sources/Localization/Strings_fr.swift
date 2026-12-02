@@ -179,6 +179,18 @@ enum Strings_fr {
         "layoutSwitchKey.fn":                    "Fn / Globe (fn)",
         "layoutSwitchKey.hint":                  "Appuyez sur cette touche pour faire défiler les dispositions de clavier actives. Rapide, réactif et indépendant de la conversion de texte.",
 
+        // ── Dictée vocale ───────────────────────────────────────────
+        "dictation.section.title":               "Dictée vocale",
+        "dictation.key":                         "Touche de dictée :",
+        "dictation.language":                    "Langue :",
+        "dictation.language.followLayout":       "Suivre la disposition (RU / EN)",
+        "dictation.language.russian":            "Russe (ru-RU)",
+        "dictation.language.english":            "Anglais (en-US)",
+        "dictation.hint":                        "Appuyez une fois pour démarrer la dictée, puis à nouveau pour arrêter et insérer le texte.",
+        "dictation.listening":                   "Écoute...",
+        "dictation.permissionDenied":            "Autorisez le Microphone et la Reconnaissance vocale dans Réglages Système",
+        "dictation.unavailable":                 "La reconnaissance vocale est indisponible pour cette langue",
+
         // ── Hotkey Tab ──────────────────────────────────────────────
         "hotkey.title":                          "Raccourci clavier",
         "hotkey.description":                    "Appuyez sur ce raccourci pour convertir le texte. Si du texte est sélectionné, la sélection est convertie ; sinon, le dernier mot est automatiquement sélectionné.",

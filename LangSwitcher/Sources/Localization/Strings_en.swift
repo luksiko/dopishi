@@ -181,6 +181,18 @@ enum Strings_en {
         "layoutSwitchKey.fn":            "Fn / Globe (fn)",
         "layoutSwitchKey.hint":          "Tap this key to cycle through enabled keyboard layouts. Fast and responsive, independent of text conversion.",
 
+        // ── Dictation ───────────────────────────────────────────────
+        "dictation.section.title":       "Voice Dictation",
+        "dictation.key":                 "Dictation key:",
+        "dictation.language":            "Language:",
+        "dictation.language.followLayout": "Follow keyboard layout (RU / EN)",
+        "dictation.language.russian":    "Russian (ru-RU)",
+        "dictation.language.english":    "English (en-US)",
+        "dictation.hint":                "Tap once to start dictating, tap again to stop and insert text. Uses macOS on-device speech recognition.",
+        "dictation.listening":           "Listening...",
+        "dictation.permissionDenied":    "Allow Microphone & Speech Recognition in System Settings",
+        "dictation.unavailable":         "Speech recognition is unavailable for this language",
+
         // ── Hotkey Tab ──────────────────────────────────────────────
         "hotkey.title":                  "Keyboard Shortcut",
         "hotkey.description":            "Press this shortcut to convert text. If text is selected it converts the selection; otherwise it auto-selects the last word.",

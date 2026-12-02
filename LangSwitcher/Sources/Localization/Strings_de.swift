@@ -181,6 +181,18 @@ enum Strings_de {
         "layoutSwitchKey.fn": "Fn / Globus-Taste (fn)",
         "layoutSwitchKey.hint": "Tippen Sie auf diese Taste, um zyklisch durch die aktivierten Tastaturbelegungen zu wechseln. Schnell, reaktionsschnell und unabhängig von der Textkonvertierung.",
 
+        // ── Sprachdiktat ────────────────────────────────────────────
+        "dictation.section.title": "Sprachdiktat",
+        "dictation.key": "Diktattaste:",
+        "dictation.language": "Sprache:",
+        "dictation.language.followLayout": "Tastaturbelegung folgen (RU / EN)",
+        "dictation.language.russian": "Russisch (ru-RU)",
+        "dictation.language.english": "Englisch (en-US)",
+        "dictation.hint": "Einmal tippen zum Starten des Diktats, erneut tippen zum Stoppen und Einfügen.",
+        "dictation.listening": "Höre zu...",
+        "dictation.permissionDenied": "Mikrofon & Spracherkennung in den Systemeinstellungen erlauben",
+        "dictation.unavailable": "Spracherkennung für diese Sprache nicht verfügbar",
+
         // ── Hotkey Tab ──────────────────────────────────────────────
         "hotkey.title": "Tastaturkurzbefehl",
         "hotkey.description": "Diesen Kurzbefehl drücken, um Text zu konvertieren. Wenn Text ausgewählt ist, wird die Auswahl konvertiert; andernfalls wird automatisch das letzte Wort ausgewählt.",

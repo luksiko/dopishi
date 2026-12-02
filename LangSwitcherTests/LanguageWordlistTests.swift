@@ -231,4 +231,23 @@ final class LanguageWordlistTests: XCTestCase {
             )
         )
     }
+
+    func testIsTargetDominant_NeverOverridesRussianToEnglish() {
+        XCTAssertFalse(
+            LanguageWordlists.isTargetDominant(
+                convertedWord: "bit",
+                over: "ише",
+                sourceLanguageCode: "ru",
+                targetLanguageCode: "en"
+            )
+        )
+        XCTAssertFalse(
+            LanguageWordlists.isTargetDominant(
+                convertedWord: "fen",
+                over: "аут",
+                sourceLanguageCode: "ru",
+                targetLanguageCode: "en"
+            )
+        )
+    }
 }

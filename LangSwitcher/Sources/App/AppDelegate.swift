@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusBarController: StatusBarController?
     private let hotkeyManager = HotkeyManager()
     private let layoutSwitcher = SingleKeyLayoutSwitcher()
+    private let dictationSwitcher = SingleKeyLayoutSwitcher()
     private let accessibilityService = AccessibilityService()
     private lazy var textConverter = TextConverter(settingsManager: settingsManager)
     private lazy var autoCorrectionService = AutoCorrectionService(
@@ -80,11 +81,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Register hotkeys
         registerHotkey()
         registerLayoutSwitchKey()
+        registerDictationKey()
         
         // Check accessibility permissions and log status
         let trusted = AccessibilityService.hasAccessibilityPermission
         NSLog("[LangSwitcher] Initial AXIsProcessTrusted = \(trusted)")
-        if !trusted {
+        if !trusted && settingsManager.hasCompletedOnboarding {
             NSLog("[LangSwitcher] Requesting accessibility permission prompt...")
             AccessibilityService.requestAccessibilityPermission()
         }
@@ -106,6 +108,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self,
             selector: #selector(layoutSwitchKeyChanged),
             name: .layoutSwitchKeyChanged,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(dictationKeyChanged),
+            name: .dictationKeyChanged,
             object: nil
         )
         NotificationCenter.default.addObserver(
@@ -220,6 +228,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     
     @objc private func layoutSwitchKeyChanged() {
         registerLayoutSwitchKey()
+    }
+
+    func registerDictationKey() {
+        dictationSwitcher.register(key: settingsManager.dictationKey) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                DictationService.shared.toggle(accessibilityService: self.accessibilityService)
+            }
+        }
+    }
+
+    @objc private func dictationKeyChanged() {
+        registerDictationKey()
     }
     
     func performDirectLayoutSwitch() {
@@ -631,7 +652,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
 
         if let window = onboardingWindow, window.isVisible {
-            window.level = NSWindow.Level(NSWindow.Level.floating.rawValue + 1)
+            window.level = .normal
             window.makeKeyAndOrderFront(nil)
             window.orderFrontRegardless()
             return
@@ -651,7 +672,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.center()
         window.contentView = NSHostingView(rootView: onboardingView)
         window.isReleasedWhenClosed = false
-        window.level = NSWindow.Level(NSWindow.Level.floating.rawValue + 1)
+        window.level = .normal
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
 
@@ -689,6 +710,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension Notification.Name {
     static let hotkeySettingsChanged = Notification.Name("hotkeySettingsChanged")
     static let layoutSwitchKeyChanged = Notification.Name("layoutSwitchKeyChanged")
+    static let dictationKeyChanged = Notification.Name("dictationKeyChanged")
     static let autoCorrectionSettingsChanged = Notification.Name("autoCorrectionSettingsChanged")
     static let autoCompletionSettingsChanged = Notification.Name("autoCompletionSettingsChanged")
     static let statusBarIconStyleChanged = Notification.Name("statusBarIconStyleChanged")

@@ -189,6 +189,18 @@ enum Strings_es {
         "layoutSwitchKey.fn":             "Fn / Globo (fn)",
         "layoutSwitchKey.hint":           "Pulsa esta tecla para alternar entre las disposiciones de teclado activadas. Rápido y fluido, independiente de la conversión de texto.",
 
+        // ── Dictado por voz ─────────────────────────────────────────
+        "dictation.section.title":        "Dictado por voz",
+        "dictation.key":                  "Tecla de dictado:",
+        "dictation.language":             "Idioma:",
+        "dictation.language.followLayout": "Seguir distribución (RU / EN)",
+        "dictation.language.russian":     "Ruso (ru-RU)",
+        "dictation.language.english":     "Inglés (en-US)",
+        "dictation.hint":                 "Pulsa una vez para iniciar el dictado y otra vez para detener e insertar el texto.",
+        "dictation.listening":            "Escuchando...",
+        "dictation.permissionDenied":     "Permite el Micrófono y el Reconocimiento de voz en Ajustes del Sistema",
+        "dictation.unavailable":          "El reconocimiento de voz no está disponible para este idioma",
+
 
         // ── Hotkey Tab ──────────────────────────────────────────────
         "hotkey.title":                   "Atajo de teclado",

@@ -144,6 +144,21 @@ final class SettingsManager: ObservableObject {
             NotificationCenter.default.post(name: .layoutSwitchKeyChanged, object: nil)
         }
     }
+
+    /// Dedicated single key for toggling voice dictation (SFSpeechRecognizer)
+    @Published var dictationKey: LayoutSwitchKey {
+        didSet {
+            defaults.set(dictationKey.rawValue, forKey: Keys.dictationKey)
+            NotificationCenter.default.post(name: .dictationKeyChanged, object: nil)
+        }
+    }
+
+    /// Language selection mode for voice dictation
+    @Published var dictationLanguageMode: DictationLanguageMode {
+        didSet {
+            defaults.set(dictationLanguageMode.rawValue, forKey: Keys.dictationLanguageMode)
+        }
+    }
     
     @Published var launchAtLogin: Bool {
         didSet {
@@ -786,6 +801,8 @@ final class SettingsManager: ObservableObject {
         static let enabledLayouts = "enabledLayouts"
         static let useDoubleShift = "useDoubleShift"
         static let layoutSwitchKey = "layoutSwitchKey"
+        static let dictationKey = "dictationKey"
+        static let dictationLanguageMode = "dictationLanguageMode"
         static let hotkeyKeyCode = "hotkeyKeyCode"
         static let hotkeyModifiers = "hotkeyModifiers"
         static let launchAtLogin = "launchAtLogin"
@@ -873,6 +890,12 @@ final class SettingsManager: ObservableObject {
         
         let savedLayoutSwitchKey = defaults.string(forKey: Keys.layoutSwitchKey)
         self.layoutSwitchKey = savedLayoutSwitchKey.flatMap { LayoutSwitchKey(rawValue: $0) } ?? .disabled
+
+        let savedDictationKey = defaults.string(forKey: Keys.dictationKey)
+        self.dictationKey = savedDictationKey.flatMap { LayoutSwitchKey(rawValue: $0) } ?? .disabled
+
+        let savedDictationLanguageMode = defaults.string(forKey: Keys.dictationLanguageMode)
+        self.dictationLanguageMode = savedDictationLanguageMode.flatMap { DictationLanguageMode(rawValue: $0) } ?? .followLayout
         
         // Fallback hotkey settings (Option+S) for regular mode
         let savedKeyCode = defaults.object(forKey: Keys.hotkeyKeyCode) as? Int

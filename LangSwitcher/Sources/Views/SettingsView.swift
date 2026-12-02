@@ -478,6 +478,25 @@ struct ShortcutsSettingsTab: View {
                     .foregroundStyle(.secondary)
             }
 
+            // ── 1b. Voice Dictation ─────────────────────────────────
+            Section(l10n.t("dictation.section.title")) {
+                Picker(l10n.t("dictation.key"), selection: $settingsManager.dictationKey) {
+                    ForEach(LayoutSwitchKey.allCases) { key in
+                        Text(key.displayName).tag(key)
+                    }
+                }
+
+                Picker(l10n.t("dictation.language"), selection: $settingsManager.dictationLanguageMode) {
+                    ForEach(DictationLanguageMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+
+                Text(l10n.t("dictation.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             // ── 2. Text Conversion Shortcut ─────────────────────────
             Section(l10n.t("shortcuts.section.conversion")) {
                 Toggle(l10n.t("hotkey.useDoubleShift"), isOn: $settingsManager.useDoubleShift)

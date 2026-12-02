@@ -928,7 +928,6 @@ final class AutoCorrectionService {
         wordBuffer = input.prefix
         previousWord = input.previousWord
         dismissSuggestionsOnly()
-        if !wordBuffer.isEmpty { updateAutocompletion(force: true) }
         scheduleAIDebounce(force: true)
     }
 
@@ -966,6 +965,7 @@ final class AutoCorrectionService {
     private func processKey(keyCode: UInt16, flags: CGEventFlags, characters: String?) {
         guard settingsManager.autoCorrectionEnabled || settingsManager.autoCompletionEnabled else { return }
         guard !settingsManager.isTemporarilyPaused else { return }
+        guard !DictationService.shared.isActive else { return }
 
         lastPhysicalKeyTime = ProcessInfo.processInfo.systemUptime
 
@@ -1208,7 +1208,8 @@ final class AutoCorrectionService {
 
     private func isAlternativeLetterKey(_ char: Character) -> Bool {
         let targets = settingsManager.enabledLayouts.map(\.id)
-        let source = KeyboardLayoutDetector.getCurrentLayout()?.id ?? targets.first ?? "com.apple.keylayout.US"
+        let detectedSource = wordBuffer.isEmpty ? nil : LayoutMapper.detectSourceLayout(text: wordBuffer, candidateLayouts: targets)
+        let source = detectedSource ?? KeyboardLayoutDetector.getCurrentLayout()?.id ?? targets.first ?? "com.apple.keylayout.US"
         return CorrectionToken.isAlternativeLetter(char, source: source, targets: targets)
     }
 
@@ -1270,11 +1271,7 @@ final class AutoCorrectionService {
     private func scheduleAutocompletion() {
         completionRefresh.cancel()
         scheduleFieldAnchorDebounce()
-        // Measure after the editor receives the physical key, coalescing fast typing.
-        let delay = settingsManager.autoCompletionDelay
-        completionRefresh.schedule(delay: delay) { [weak self] in
-            self?.updateAutocompletion()
-        }
+        // Dictionary single-word autocompletion is disabled; completions are provided by AI (words & phrases).
         scheduleAIDebounce()
     }
 
@@ -1739,141 +1736,10 @@ final class AutoCorrectionService {
     }
 
     func updateAutocompletion(force: Bool = false) {
-        let frontmostBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        guard completionsEnabledForCurrentApp,
-              AppOverridesManager.shared.isAllowed(for: frontmostBundleID, isManualTrigger: force) else {
-            dismissSuggestionsOnly()
-            return
-        }
-
-        let currentContext = accessibilityService.captureCaretContext(preferCache: true)
-        if !force, let snooze = snoozeUntil {
-            if let currentField = currentContext?.fieldIdentifier, currentField != snoozeFieldIdentifier {
-                snoozeUntil = nil
-                snoozeFieldIdentifier = nil
-            } else if Date() < snooze {
-                overlayController.hide()
-                if !settingsManager.isAIAllowed {
-                    ghostTextController.hide()
-                }
-                return
-            } else {
-                snoozeUntil = nil
-                snoozeFieldIdentifier = nil
-            }
-        }
-
-        // Check gate: do not show completions in secure fields or excluded apps
-        if !wordBuffer.isEmpty {
-            let focus = accessibilityService.focusedFieldRole()
-            let frontmostBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-            guard AutoCorrectionGate.allowsCompletions(
-                role: focus?.role,
-                subrole: focus?.subrole,
-                bundleID: frontmostBundleID,
-                excludedBundleIDs: Set(settingsManager.excludedAppBundleIDs)
-            ) else {
-                dismissSuggestionsOnly()
-                return
-            }
-        }
-
-        if !force {
-            guard wordBuffer.count >= settingsManager.autoCompletionMinPrefixLength else {
-                overlayController.hide()
-                if !settingsManager.isAIAllowed && phraseContinuationAnchor == nil {
-                    ghostTextController.hide()
-                }
-                return
-            }
-        } else {
-            guard !wordBuffer.isEmpty else {
-                overlayController.hide()
-                if !settingsManager.isAIAllowed && phraseContinuationAnchor == nil {
-                    ghostTextController.hide()
-                }
-                return
-            }
-        }
-
-        guard !NSApp.isActive else {
-            dismissSuggestionsOnly()
-            return
-        }
-
-        let activeLayoutID = KeyboardLayoutDetector.getCurrentLayout()?.id ?? "com.apple.keylayout.US"
-        let currentBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        let candidates = autocompletionEngine.suggest(
-            for: wordBuffer,
-            previousWord: previousWord,
-            activeLayoutID: activeLayoutID,
-            enabledLayouts: settingsManager.enabledLayouts,
-            maxSuggestions: settingsManager.autoCompletionMaxSuggestions,
-            includeCrossLayout: settingsManager.autoCompletionIncludeCrossLayout,
-            allowProfanity: settingsManager.autoCompletionSuggestProfanity,
-            bundleID: currentBundleID
-        )
-
-        guard !candidates.isEmpty else {
-            overlayController.hide()
-            if !settingsManager.isAIAllowed && phraseContinuationAnchor == nil {
-                ghostTextController.hide()
-            }
-            return
-        }
-
-        if !settingsManager.isAIAllowed || activeGhostState == nil {
-            suggestionTarget = accessibilityService.captureReplacementTarget()
-            lastCaretContext = currentContext ?? accessibilityService.captureCaretContext(preferCache: true)
-        }
-        let bounds = accessibilityService.caretAndFieldBounds(preferCache: true)
-        let caretRect = bounds?.caret
-        let displayMode = settingsManager.autoCompletionDisplayMode
-
-        // 1. Ghost text inline tail
-        if displayMode == .ghostText || displayMode == .both {
-            if settingsManager.isAIAllowed {
-                // When AI predictive mode is active, do not touch ghostTextController here.
-                // Ghost text is exclusively owned by AI inference and activeGhostState.
-            } else if let topCandidate = candidates.first,
-               topCandidate.word.lowercased().hasPrefix(wordBuffer.lowercased()),
-               topCandidate.word.count > wordBuffer.count {
-                let suffixIndex = topCandidate.word.index(topCandidate.word.startIndex, offsetBy: wordBuffer.count)
-                let suffix = String(topCandidate.word[suffixIndex...])
-                ghostTextController.show(
-                    candidate: topCandidate,
-                    suffix: suffix,
-                    caretRect: caretRect,
-                    fieldRect: bounds?.fieldRect,
-                    caretProvider: { [weak self] in self?.accessibilityService.caretScreenRect(preferCache: false) },
-                    lineSpacing: accessibilityService.focusedLineSpacing()
-                )
-            } else {
-                ghostTextController.hide()
-            }
-        } else {
-            if !settingsManager.isAIAllowed {
-                ghostTextController.hide()
-            }
-        }
-
-        // 2. Floating popup HUD
-        if displayMode == .popup || displayMode == .both {
-            let hint = settingsManager.autoCompletionAcceptKey.shortcutHint(
-                customKeyCode: settingsManager.autoCompletionCustomKeyCode,
-                customModifiers: settingsManager.autoCompletionCustomModifiers
-            )
-            overlayController.show(
-                candidates: candidates,
-                caretRect: caretRect ?? accessibilityService.focusedFieldScreenRect(),
-                acceptKeyHint: hint,
-                caretProvider: { [weak self] in self?.accessibilityService.caretScreenRect(preferCache: false) },
-                onSelect: { [weak self] candidate in
-                    self?.acceptCandidate(candidate, appendSpace: false, entirePhrase: true)
-                }
-            )
-        } else {
-            overlayController.hide()
+        // Dictionary single-word autocompletion is disabled; only AI completions (words & phrases) are used.
+        overlayController.hide()
+        if !settingsManager.isAIAllowed && phraseContinuationAnchor == nil {
+            ghostTextController.hide()
         }
     }
 
@@ -2191,28 +2057,38 @@ final class AutoCorrectionService {
         let withTrigger = bufferedWord + String(triggerChar)
         let effectiveRecent = recentTextBuffer.hasSuffix(String(triggerChar)) ? recentTextBuffer : (recentTextBuffer + String(triggerChar))
         var textBeforeWord: String
+        var didStripBufferedWord = false
         if let ax = axBefore, !ax.isEmpty {
             if ax.hasSuffix(withTrigger) {
                 textBeforeWord = String(ax.dropLast(withTrigger.count))
+                didStripBufferedWord = true
             } else if ax.hasSuffix(bufferedWord) {
                 textBeforeWord = String(ax.dropLast(bufferedWord.count))
+                didStripBufferedWord = true
             } else if effectiveRecent.hasSuffix(withTrigger) {
                 textBeforeWord = String(effectiveRecent.dropLast(withTrigger.count))
+                didStripBufferedWord = true
             } else if effectiveRecent.hasSuffix(bufferedWord) {
                 textBeforeWord = String(effectiveRecent.dropLast(bufferedWord.count))
+                didStripBufferedWord = true
             } else {
                 textBeforeWord = effectiveRecent
             }
         } else if effectiveRecent.hasSuffix(withTrigger) {
             textBeforeWord = String(effectiveRecent.dropLast(withTrigger.count))
+            didStripBufferedWord = true
         } else if effectiveRecent.hasSuffix(bufferedWord) {
             textBeforeWord = String(effectiveRecent.dropLast(bufferedWord.count))
+            didStripBufferedWord = true
         } else {
             textBeforeWord = effectiveRecent
         }
 
-        if let lastChar = textBeforeWord.last, lastChar.isLetter || lastChar.isNumber {
-            let missingPrefix = String(textBeforeWord.reversed().prefix(while: { $0.isLetter || $0.isNumber }).reversed())
+        if didStripBufferedWord, let lastChar = textBeforeWord.last,
+           lastChar.isLetter || lastChar.isNumber || isAlternativeLetterKey(lastChar) {
+            let missingPrefix = String(textBeforeWord.reversed().prefix(while: {
+                $0.isLetter || $0.isNumber || isAlternativeLetterKey($0)
+            }).reversed())
             let prefixHasLatin = missingPrefix.unicodeScalars.contains { CharacterSet.letters.contains($0) && $0.value < 0x80 }
             let prefixHasCyrillic = missingPrefix.unicodeScalars.contains { ("\u{0400}"..."\u{04FF}").contains(UnicodeScalar($0.value)!) }
             let bufferHasLatin = bufferedWord.unicodeScalars.contains { CharacterSet.letters.contains($0) && $0.value < 0x80 }
@@ -2299,7 +2175,31 @@ final class AutoCorrectionService {
             }
 
             var isLayoutConversionValid = true
-            if settingsManager.autoCorrectionUseSpellCheck {
+            let sourceScript = LanguageWordlists.writingScript(of: word)
+            let targetScript = LanguageWordlists.writingScript(of: convertedWord)
+
+            // Guard against short Cyrillic -> Latin false positives where macOS NSSpellChecker
+            // accepts abbreviations or keyboard mash like "asdf" as valid English words.
+            if sourceScript == "cyrillic" && targetScript == "latin" && word.count <= 4 {
+                if !LanguageWordlists.confirmsConversion(convertedWord) {
+                    NSLog("[LangSwitcher] AutoCorrection: short Cyrillic->Latin '\(word)' → '\(convertedWord)' not confirmed by wordlist, skipping")
+                    isLayoutConversionValid = false
+                }
+            }
+
+            if isLayoutConversionValid && !settingsManager.autoCorrectionUseSpellCheck {
+                // Even when system spellcheck is disabled, never auto-convert a known word
+                // or produce gibberish that isn't a real dictionary word.
+                if LanguageWordlists.contains(word: word) {
+                    NSLog("[LangSwitcher] AutoCorrection: '\(word)' is in LanguageWordlists, skipping layout conversion")
+                    isLayoutConversionValid = false
+                } else if !LanguageWordlists.confirmsConversion(convertedWord) {
+                    NSLog("[LangSwitcher] AutoCorrection: '\(convertedWord)' not confirmed by LanguageWordlists (spellcheck off), skipping layout conversion")
+                    isLayoutConversionValid = false
+                }
+            }
+
+            if isLayoutConversionValid && settingsManager.autoCorrectionUseSpellCheck {
                 let layouts = settingsManager.enabledLayouts
                 let targetLang = layouts.first(where: { $0.id == result.targetLayoutID })?.languageCode
 
@@ -2311,8 +2211,10 @@ final class AutoCorrectionService {
                 }
 
                 let sourceLangs = layouts.map(\.languageCode)
-                if spellCheckService.isValidWordInAnyLanguage(word, languages: sourceLangs) {
-                    let srcCode = KeyboardLayoutDetector.getCurrentLayout()?.languageCode
+                if isLayoutConversionValid && spellCheckService.isValidWordInAnyLanguage(word, languages: sourceLangs) {
+                    let srcCode = sourceScript == "latin"
+                        ? (KeyboardLayoutDetector.getCurrentLayout()?.languageCode ?? "en")
+                        : "ru"
                     let isTargetDominant = LanguageWordlists.isTargetDominant(
                         convertedWord: convertedWord,
                         over: word,
@@ -2699,6 +2601,7 @@ final class AutoCorrectionService {
     @discardableResult
     private func performCheckedReplacement(expected: String, replacement: String, target existingTarget: AccessibilityService.ReplacementTarget? = nil, onSuccess: @escaping (Bool) -> Void) -> Bool {
         guard let operation = replacementSession.begin() else { return false }
+        let initialRevision = physicalInputRevision
         startReplacementWatchdog(operation: operation)
         completionRefresh.cancel()
         accessibilityService.invalidateExtractionCache(reason: .replacementApplied)
@@ -2708,6 +2611,11 @@ final class AutoCorrectionService {
             // Wait 35ms to let the trailing delimiter settle in the web editor event loop before backspacing!
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.035) { [weak self] in
                 guard let self, self.replacementSession.isCurrent(operation) else { return }
+                guard self.physicalInputRevision == initialRevision else {
+                    NSLog("[LangSwitcher] performCheckedReplacement: user typed new input during 35ms settle, aborting backspaces for '\(expected)'")
+                    self.finishReplacementSession(operation)
+                    return
+                }
                 let effectiveRecent = self.recentTextBuffer.hasSuffix(expected) ? self.recentTextBuffer : (self.recentTextBuffer + expected.suffix(1))
                 if effectiveRecent.hasSuffix(expected) {
                     let textBefore = effectiveRecent.dropLast(expected.count)
@@ -2742,6 +2650,11 @@ final class AutoCorrectionService {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.035) { [weak self] in
             guard let self else { return }
             guard self.replacementSession.isCurrent(operation) else { return }
+            guard self.physicalInputRevision == initialRevision else {
+                NSLog("[LangSwitcher] performCheckedReplacement: user typed new input during 35ms settle, aborting replacement for '\(expected)'")
+                self.finishReplacementSession(operation)
+                return
+            }
             guard self.accessibilityService.isCurrentReplacementTarget(target) else {
                 self.finishReplacementSession(operation)
                 return
@@ -2761,6 +2674,11 @@ final class AutoCorrectionService {
                             onSuccess(true)
                         }
                     } else {
+                        guard self.physicalInputRevision == initialRevision else {
+                            NSLog("[LangSwitcher] performCheckedReplacement: user typed new input during AX paste wait, aborting backspaces for '\(expected)'")
+                            self.finishReplacementSession(operation)
+                            return
+                        }
                         // AX paste verification failed (common in Electron / web contenteditable).
                         if self.accessibilityService.isTailOfLargerWord(expected: expected, target: target) {
                             NSLog("[LangSwitcher] performCheckedReplacement: '\(expected)' is a partial tail of a larger word, aborting backspace fallback to prevent duplicate prefix")

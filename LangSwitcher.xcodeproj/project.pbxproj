@@ -97,6 +97,8 @@
 		E10000010000000000000148 /* ExtractionCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000148 /* ExtractionCacheTests.swift */; };
 		E10000010000000000000149 /* TerminalExtractionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000149 /* TerminalExtractionTests.swift */; };
 		E1000001000000000000006C /* AppOverridesManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000006C /* AppOverridesManager.swift */; };
+		E1000001000000000000006D /* DictationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000006D /* DictationService.swift */; };
+		E1000001000000000000014B /* DictationServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000014B /* DictationServiceTests.swift */; };
 		E1000001000000000000014A /* AppOverridesManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000014A /* AppOverridesManagerTests.swift */; };
 		E10000010000000000000059 /* CompletionStatsTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000059 /* CompletionStatsTracker.swift */; };
 		E1000001000000000000005A /* KeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000005A /* KeyboardView.swift */; };
@@ -283,6 +285,8 @@
 		E10000020000000000000148 /* ExtractionCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtractionCacheTests.swift; sourceTree = "<group>"; };
 		E10000020000000000000149 /* TerminalExtractionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalExtractionTests.swift; sourceTree = "<group>"; };
 		E1000002000000000000006C /* AppOverridesManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppOverridesManager.swift; sourceTree = "<group>"; };
+		E1000002000000000000006D /* DictationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationService.swift; sourceTree = "<group>"; };
+		E1000002000000000000014B /* DictationServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationServiceTests.swift; sourceTree = "<group>"; };
 		E1000002000000000000014A /* AppOverridesManagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppOverridesManagerTests.swift; sourceTree = "<group>"; };
 		E10000030000000000000001 /* Dopishi.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Dopishi.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E10000030000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -433,6 +437,7 @@
 				E10000020000000000000140 /* DictionaryDownloadManager.swift */,
 				E1000002000000000000006B /* ExtractionCache.swift */,
 				E1000002000000000000006C /* AppOverridesManager.swift */,
+				E1000002000000000000006D /* DictationService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -527,6 +532,7 @@
 				E10000020000000000000147 /* LocalizationManagerTests.swift */,
 				E10000020000000000000148 /* ExtractionCacheTests.swift */,
 				E10000020000000000000149 /* TerminalExtractionTests.swift */,
+				E1000002000000000000014B /* DictationServiceTests.swift */,
 				E1000002000000000000014A /* AppOverridesManagerTests.swift */,
 			);
 			path = LangSwitcherTests;
@@ -730,6 +736,7 @@
 				E10000010000000000000146 /* Strings_es.swift in Sources */,
 				E1000001000000000000006B /* ExtractionCache.swift in Sources */,
 				E1000001000000000000006C /* AppOverridesManager.swift in Sources */,
+				E1000001000000000000006D /* DictationService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -778,6 +785,7 @@
 				E10000010000000000000147 /* LocalizationManagerTests.swift in Sources */,
 				E10000010000000000000148 /* ExtractionCacheTests.swift in Sources */,
 				E10000010000000000000149 /* TerminalExtractionTests.swift in Sources */,
+				E1000001000000000000014B /* DictationServiceTests.swift in Sources */,
 				E1000001000000000000014A /* AppOverridesManagerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -1601,6 +1601,15 @@ final class AuxiliaryHUDInterceptionTests: XCTestCase {
         XCTAssertFalse(converter.looksLikeWrongLayout("прошка"), "TextConverter must not convert words in UserDictionary")
     }
 
+    func testCommaInsideWrongLayoutWordConvertsWholeWord() {
+        let settings = SettingsManager.shared
+        let converter = TextConverter(settingsManager: settings)
+        XCTAssertTrue(converter.looksLikeWrongLayout("hf,jnftn"))
+        XCTAssertEqual(converter.convertSelectedText("hf,jnftn"), "работает")
+        XCTAssertEqual(converter.convertLineGreedy("hf,jnftn"), "работает")
+        XCTAssertEqual(converter.recoverLine("hf,jnftn")?.text, "работает")
+    }
+
     func testUserDictionaryHelpers() {
         UserDictionary.shared.removeAll()
         defer { UserDictionary.shared.removeAll() }

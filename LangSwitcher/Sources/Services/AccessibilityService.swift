@@ -34,6 +34,8 @@ final class AccessibilityService {
     }
     private var pendingPaste: PasteConfirmation?
     private var pendingSelection: PasteConfirmation?
+    private var pendingInsertRestoreWorkItem: DispatchWorkItem?
+    private var savedInsertPasteboardContents: [[(NSPasteboard.PasteboardType, Data)]]?
     private var workspaceObserver: NSObjectProtocol?
 
     func recordKeystroke(_ characters: String, time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
@@ -413,6 +415,61 @@ final class AccessibilityService {
     private func simulateCopy() {
         NSLog("[LangSwitcher] Simulating ⌘C...")
         simulateKeystroke(virtualKey: 0x08, modifiers: .maskCommand) // C key
+    }
+
+    /// Insert dictated or generated text at the current cursor.
+    /// Uses direct Unicode typing in terminals, and transient pasteboard + ⌘V in standard apps.
+    func insertTextAtCursor(_ text: String, completion: (() -> Void)? = nil) {
+        guard !text.isEmpty else {
+            completion?()
+            return
+        }
+        let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        if let bundleID, AutoCorrectionGate.isTerminalApp(bundleID: bundleID) {
+            typeTextDirectly(text)
+            completion?()
+            return
+        }
+        if pendingInsertRestoreWorkItem == nil {
+            savedInsertPasteboardContents = savePasteboard()
+        }
+        pendingInsertRestoreWorkItem?.cancel()
+        TransientPasteboard.writeString(text)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+            self.simulatePaste()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                completion?()
+            }
+            let restoreItem = DispatchWorkItem { [weak self] in
+                guard let self, let savedContents = self.savedInsertPasteboardContents else { return }
+                self.restorePasteboard(savedContents)
+                self.savedInsertPasteboardContents = nil
+                self.pendingInsertRestoreWorkItem = nil
+            }
+            self.pendingInsertRestoreWorkItem = restoreItem
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: restoreItem)
+        }
+    }
+
+    /// Apply a streaming dictation delta (optional backspaces + suffix insertion) directly into the active input field.
+    func applyDictationDelta(backspaceCount: Int, insertion: String, completion: @escaping () -> Void) {
+        if backspaceCount == 0 {
+            insertTextAtCursor(insertion, completion: completion)
+            return
+        }
+        if insertion.isEmpty {
+            for _ in 0..<backspaceCount {
+                simulateKeystroke(virtualKey: 0x33)
+            }
+            let delay = max(0.03, Double(backspaceCount) * 0.008 + 0.015)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                completion()
+            }
+            return
+        }
+        replaceWithBackspaces(count: backspaceCount, replacement: insertion) { _ in
+            completion()
+        }
     }
 
     private func simulatePaste() {

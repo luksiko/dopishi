@@ -91,8 +91,8 @@ enum LanguageWordlists {
 
     /// Returns true if `convertedWord` in `targetLanguageCode` is vastly more common than `sourceWord`
     /// in `sourceLanguageCode` (e.g. "еще" rank 60 vs "tot" rank 14352).
-    /// Only compares when both languages have frequency rank tables, so valid words in languages
-    /// without rank tables (e.g. Ukrainian/Polish) are never falsely overridden.
+    /// Only compares English -> Russian when both languages have frequency rank tables, so valid
+    /// Cyrillic words and languages without rank tables (e.g. Ukrainian/Polish) are never overridden.
     static func isTargetDominant(
         convertedWord: String,
         over sourceWord: String,
@@ -102,14 +102,14 @@ enum LanguageWordlists {
         guard let tLang = language(forCode: targetLanguageCode),
               let tRank = rank(of: convertedWord, in: tLang),
               let sLang = language(forCode: sourceLanguageCode),
-              sLang == .russian || sLang == .english else {
+              sLang == .english, tLang == .russian else {
             return false
         }
         if let sRank = rank(of: sourceWord, in: sLang) {
             return tRank < 1000 && tRank * 5 < sRank
         }
-        // Source word is not in the top frequency list at all while target is top-2000
-        return tRank < 2000
+        // Source word is not in the top frequency list at all while target is ultra-common (top-200)
+        return tRank < 200
     }
 
     // MARK: - Public API

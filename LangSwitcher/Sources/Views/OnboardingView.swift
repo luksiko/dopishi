@@ -128,6 +128,7 @@ struct OnboardingView: View {
             } else {
                 Button(action: {
                     AccessibilityService.requestAccessibilityPermission()
+                    AccessibilityService.openAccessibilitySettings()
                 }) {
                     Text(l10n.t("onboarding.step1.grant"))
                         .frame(minWidth: 160)
@@ -395,6 +396,7 @@ struct OnboardingView: View {
                     withAnimation {
                         accessGranted = true
                     }
+                    NSApp.activate(ignoringOtherApps: true)
                     t.invalidate()
                 }
             }
