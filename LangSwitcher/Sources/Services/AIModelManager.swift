@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 // MARK: - AI Model State
 
@@ -183,6 +184,76 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: resolved) else { return nil }
         return attrs[.size] as? Int64
+    }
+
+    /// Streaming SHA-256 hex digest using 1 MB chunks so multi-GB GGUF files use constant memory.
+    nonisolated static func sha256Hex(ofFileAt path: String) -> String? {
+        guard let file = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? file.close() }
+
+        var hasher = SHA256()
+        let chunkSize = 1_048_576
+        do {
+            while let chunk = try file.read(upToCount: chunkSize), !chunk.isEmpty {
+                hasher.update(data: chunk)
+            }
+        } catch {
+            return nil
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Extract a 64-hex SHA-256 checksum from HuggingFace / CDN response headers if present.
+    nonisolated static func extractSHA256FromHTTPHeaders(_ response: HTTPURLResponse?) -> String? {
+        guard let response else { return nil }
+        let candidates = [
+            response.value(forHTTPHeaderField: "X-Linked-Etag"),
+            response.value(forHTTPHeaderField: "ETag")
+        ]
+        for raw in candidates {
+            guard var value = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
+                continue
+            }
+            if value.hasPrefix("W/") || value.hasPrefix("w/") {
+                value.removeFirst(2)
+            }
+            if value.hasPrefix("\"") && value.hasSuffix("\"") && value.count >= 2 {
+                value.removeFirst()
+                value.removeLast()
+            }
+            let lower = value.lowercased()
+            if lower.count == 64 && lower.unicodeScalars.allSatisfy({
+                ($0.value >= 48 && $0.value <= 57) || ($0.value >= 97 && $0.value <= 102)
+            }) {
+                return lower
+            }
+        }
+        return nil
+    }
+
+    /// Validate HTTP status, Content-Length, GGUF magic header, and SHA-256 integrity.
+    nonisolated static func validateDownloadedModel(
+        at path: String,
+        response: HTTPURLResponse?,
+        expectedSHA256: String?
+    ) -> String? {
+        if let status = response?.statusCode, !(200...299).contains(status) {
+            return "HTTP \(status)"
+        }
+        if let expectedLength = response?.expectedContentLength, expectedLength > 0 {
+            guard let actualSize = Self.fileSize(at: path), actualSize == expectedLength else {
+                return "Incomplete model download"
+            }
+        }
+        guard Self.hasGGUFHeader(at: path) else {
+            return "Invalid GGUF model file"
+        }
+        if let targetSHA256 = expectedSHA256?.lowercased() ?? Self.extractSHA256FromHTTPHeaders(response) {
+            guard let actualSHA256 = Self.sha256Hex(ofFileAt: path), actualSHA256 == targetSHA256 else {
+                return "Checksum mismatch"
+            }
+        }
+        return nil
     }
 
     /// Switch active model
@@ -438,14 +509,12 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         let modelID = downloadTask.taskDescription ?? RecommendedAIModel.defaultModelID
         let model = RecommendedAIModel.model(for: modelID)
         let destination = self.modelFileURL(for: model)
-        let httpStatus = (downloadTask.response as? HTTPURLResponse)?.statusCode
-        var validationErrorMessage: String?
-
-        if let status = httpStatus, !(200...299).contains(status) {
-            validationErrorMessage = "HTTP \(status)"
-        } else if !Self.hasGGUFHeader(at: location.path) {
-            validationErrorMessage = "Invalid GGUF model file"
-        }
+        let httpResponse = downloadTask.response as? HTTPURLResponse
+        let validationErrorMessage = Self.validateDownloadedModel(
+            at: location.path,
+            response: httpResponse,
+            expectedSHA256: model.expectedSHA256
+        )
 
         var moveError: Error?
         let destURL: URL = destination

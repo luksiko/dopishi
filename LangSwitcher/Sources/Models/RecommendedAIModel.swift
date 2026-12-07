@@ -13,6 +13,33 @@ struct RecommendedAIModel: Identifiable, Hashable, Codable {
     let fileName: String
     let downloadURL: URL
     let isDefault: Bool
+    let expectedSHA256: String?
+
+    init(
+        id: String,
+        name: String,
+        descriptionKey: String,
+        sizeText: String,
+        ramTier: String,
+        ramTierKey: String,
+        estimatedSizeBytes: Int64,
+        fileName: String,
+        downloadURL: URL,
+        isDefault: Bool,
+        expectedSHA256: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.descriptionKey = descriptionKey
+        self.sizeText = sizeText
+        self.ramTier = ramTier
+        self.ramTierKey = ramTierKey
+        self.estimatedSizeBytes = estimatedSizeBytes
+        self.fileName = fileName
+        self.downloadURL = downloadURL
+        self.isDefault = isDefault
+        self.expectedSHA256 = expectedSHA256
+    }
     
     var isCustom: Bool {
         id == Self.customModelID

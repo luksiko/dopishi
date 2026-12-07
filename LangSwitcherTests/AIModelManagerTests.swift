@@ -310,4 +310,76 @@ final class AIModelManagerTests: XCTestCase {
         settings.migrateAutoCompletionDelayIfNeeded()
         XCTAssertEqual(settings.autoCompletionDelay, 0.250, accuracy: 0.0001)
     }
+
+    func testValidateDownloadedModelChecksContentLengthAndSHA256() throws {
+        let modelURL = tempDirectory.appendingPathComponent("test.gguf")
+        var payload = Data("GGUF".utf8)
+        payload.append(Data(repeating: 0x42, count: 1024))
+        try payload.write(to: modelURL)
+
+        let actualSHA = try XCTUnwrap(AIModelManager.sha256Hex(ofFileAt: modelURL.path))
+        XCTAssertEqual(actualSHA.count, 64)
+
+        let url = URL(string: "https://example.com/test.gguf")!
+
+        // 1. Valid response with matching X-Linked-Etag SHA-256 and Content-Length
+        let validResp = HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: [
+                "Content-Length": "\(payload.count)",
+                "X-Linked-Etag": "\"\(actualSHA)\""
+            ]
+        )
+        XCTAssertNil(AIModelManager.validateDownloadedModel(at: modelURL.path, response: validResp, expectedSHA256: nil))
+        XCTAssertNil(AIModelManager.validateDownloadedModel(at: modelURL.path, response: validResp, expectedSHA256: actualSHA))
+
+        // 2. Mismatched explicit expectedSHA256 rejects
+        let wrongSHA = String(repeating: "0", count: 64)
+        XCTAssertEqual(
+            AIModelManager.validateDownloadedModel(at: modelURL.path, response: validResp, expectedSHA256: wrongSHA),
+            "Checksum mismatch"
+        )
+
+        // 3. Mismatched X-Linked-Etag rejects when expectedSHA256 is nil
+        let badEtagResp = HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: [
+                "Content-Length": "\(payload.count)",
+                "X-Linked-Etag": "\"\(wrongSHA)\""
+            ]
+        )
+        XCTAssertEqual(
+            AIModelManager.validateDownloadedModel(at: modelURL.path, response: badEtagResp, expectedSHA256: nil),
+            "Checksum mismatch"
+        )
+
+        // 4. Non-64-hex ETag (e.g. MD5 or weak tag) is ignored safely
+        let shortEtagResp = HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: [
+                "Content-Length": "\(payload.count)",
+                "ETag": "W/\"abc123\""
+            ]
+        )
+        XCTAssertNil(AIModelManager.extractSHA256FromHTTPHeaders(shortEtagResp))
+        XCTAssertNil(AIModelManager.validateDownloadedModel(at: modelURL.path, response: shortEtagResp, expectedSHA256: nil))
+
+        // 5. Truncated Content-Length fails
+        let truncatedResp = HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: ["Content-Length": "\(payload.count + 512)"]
+        )
+        XCTAssertEqual(
+            AIModelManager.validateDownloadedModel(at: modelURL.path, response: truncatedResp, expectedSHA256: nil),
+            "Incomplete model download"
+        )
+    }
 }

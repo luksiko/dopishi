@@ -137,4 +137,29 @@ final class DictionaryDownloadManagerTests: XCTestCase {
         XCTAssertFalse(DictionaryDownloadManager.isValidDownloadedDictionaryData(Data("<!DOCTYPE html><html>404</html>".utf8)))
         XCTAssertTrue(DictionaryDownloadManager.isValidDownloadedDictionaryData(Data("1\nсалом\n".utf8)))
     }
+
+    func testVerifyDownloadedDataChecksContentLengthAndSHA256() {
+        let data = Data("1\nсалом\n".utf8)
+        let sha = DictionaryDownloadManager.sha256Hex(of: data)
+        let url = URL(string: "https://example.com/tg_TG.dic")!
+
+        let okResp = HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: ["Content-Length": "\(data.count)"]
+        )
+        XCTAssertTrue(DictionaryDownloadManager.verifyDownloadedData(data, response: okResp, expectedSHA256: sha))
+
+        let wrongSHA = String(repeating: "f", count: 64)
+        XCTAssertFalse(DictionaryDownloadManager.verifyDownloadedData(data, response: okResp, expectedSHA256: wrongSHA))
+
+        let truncatedResp = HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: ["Content-Length": "\(data.count + 10)"]
+        )
+        XCTAssertFalse(DictionaryDownloadManager.verifyDownloadedData(data, response: truncatedResp, expectedSHA256: sha))
+    }
 }

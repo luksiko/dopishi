@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import CryptoKit
 
 // MARK: - Downloadable Dictionary Model
 
@@ -12,6 +13,32 @@ struct DownloadableDictionary: Identifiable, Equatable {
     let affFileName: String
     let dicFileName: String
     let approximateSizeMB: Double
+    let affSHA256: String?
+    let dicSHA256: String?
+
+    init(
+        id: String,
+        languageCode: String,
+        displayName: String,
+        affURL: URL,
+        dicURL: URL,
+        affFileName: String,
+        dicFileName: String,
+        approximateSizeMB: Double,
+        affSHA256: String? = nil,
+        dicSHA256: String? = nil
+    ) {
+        self.id = id
+        self.languageCode = languageCode
+        self.displayName = displayName
+        self.affURL = affURL
+        self.dicURL = dicURL
+        self.affFileName = affFileName
+        self.dicFileName = dicFileName
+        self.approximateSizeMB = approximateSizeMB
+        self.affSHA256 = affSHA256
+        self.dicSHA256 = dicSHA256
+    }
 }
 
 // MARK: - Dictionary Status
@@ -291,6 +318,25 @@ final class DictionaryDownloadManager: ObservableObject {
         return true
     }
 
+    nonisolated static func sha256Hex(of data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    nonisolated static func verifyDownloadedData(
+        _ data: Data,
+        response: HTTPURLResponse?,
+        expectedSHA256: String?
+    ) -> Bool {
+        guard isValidDownloadedDictionaryData(data) else { return false }
+        if let expectedLength = response?.expectedContentLength, expectedLength > 0 {
+            guard Int64(data.count) == expectedLength else { return false }
+        }
+        if let expectedSHA256 = expectedSHA256?.lowercased(), !expectedSHA256.isEmpty {
+            guard sha256Hex(of: data) == expectedSHA256 else { return false }
+        }
+        return true
+    }
+
     /// Download dictionary files asynchronously and install into ~/Library/Spelling/
     func downloadDictionary(for dict: DownloadableDictionary) async {
         let code = dict.languageCode
@@ -303,15 +349,17 @@ final class DictionaryDownloadManager: ObservableObject {
             // Download both .aff and .dic before writing either to disk
             downloadStates[code] = .downloading(progress: 0.25)
             let (affData, affResp) = try await URLSession.shared.data(from: dict.affURL)
-            guard (affResp as? HTTPURLResponse)?.statusCode == 200,
-                  Self.isValidDownloadedDictionaryData(affData) else {
+            let affHTTP = affResp as? HTTPURLResponse
+            guard affHTTP?.statusCode == 200,
+                  Self.verifyDownloadedData(affData, response: affHTTP, expectedSHA256: dict.affSHA256) else {
                 throw NSError(domain: "DictionaryDownloadManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to download affix file"])
             }
 
             downloadStates[code] = .downloading(progress: 0.6)
             let (dicData, dicResp) = try await URLSession.shared.data(from: dict.dicURL)
-            guard (dicResp as? HTTPURLResponse)?.statusCode == 200,
-                  Self.isValidDownloadedDictionaryData(dicData) else {
+            let dicHTTP = dicResp as? HTTPURLResponse
+            guard dicHTTP?.statusCode == 200,
+                  Self.verifyDownloadedData(dicData, response: dicHTTP, expectedSHA256: dict.dicSHA256) else {
                 throw NSError(domain: "DictionaryDownloadManager", code: 2, userInfo: [NSLocalizedDescriptionKey: "Failed to download dictionary file"])
             }
 
