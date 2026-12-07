@@ -937,7 +937,7 @@ final class AutoCorrectionService {
         if completionPauses.toggle(bundleID: bundleID, now: Date()) {
             dismissAutocompletion(hideFieldAnchor: true)
         }
-        playCorrectionFeedback()
+        playFeedbackSound()
     }
 
     /// Toggle completions globally across the entire system
@@ -946,7 +946,7 @@ final class AutoCorrectionService {
         if !settingsManager.autoCompletionEnabled {
             dismissAutocompletion()
         }
-        playCorrectionFeedback()
+        playFeedbackSound()
     }
 
     /// Process a keyDown event. Dispatches to MainActor via DispatchQueue.main.async to guarantee FIFO order.
@@ -1577,15 +1577,19 @@ final class AutoCorrectionService {
 
         let displayMode = settingsManager.autoCompletionDisplayMode
 
-        // Check focus & gate if focused element is present
-        if let role = accessibilityService.focusedFieldRole()?.role {
-            let frontmostBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        // Check focus & gate if focused element is present (block password managers & excluded apps even when role is nil)
+        let frontmostBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let excludedIDs = Set(settingsManager.excludedAppBundleIDs)
+        if let fieldRole = accessibilityService.focusedFieldRole() {
             guard AutoCorrectionGate.allowsCompletions(
-                role: role,
-                subrole: accessibilityService.focusedFieldRole()?.subrole,
+                role: fieldRole.role,
+                subrole: fieldRole.subrole,
                 bundleID: frontmostBundleID,
-                excludedBundleIDs: Set(settingsManager.excludedAppBundleIDs)
+                excludedBundleIDs: excludedIDs
             ) else { return }
+        } else if let bundleID = frontmostBundleID,
+                  AutoCorrectionGate.passwordManagerBundleIDs.contains(bundleID) || excludedIDs.contains(bundleID) {
+            return
         }
 
         // Determine whether the caret currently has preceding whitespace.
@@ -2473,7 +2477,7 @@ final class AutoCorrectionService {
         performCheckedReplacement(expected: pending.fullReplacement, replacement: pending.fullExpected) { [weak self] applied in
             guard let self else { return }
             if applied {
-                self.playCorrectionFeedback()
+                self.playFeedbackSound()
             }
         }
         return true
@@ -2492,12 +2496,16 @@ final class AutoCorrectionService {
         UserDictionary.shared.learn(word)
         lastAutoCorrection = nil
         pendingRevertCorrection = nil
-        playCorrectionFeedback()
+        playFeedbackSound()
         return true
     }
 
-    private func playCorrectionFeedback() {
+    private func playFeedbackSound() {
         if settingsManager.playSounds { NSSound(named: .init("Tink"))?.play() }
+    }
+
+    private func playCorrectionFeedback() {
+        playFeedbackSound()
         settingsManager.incrementConversionCount()
     }
 
@@ -2569,6 +2577,7 @@ final class AutoCorrectionService {
         // 2. Accept shortcuts for autocompletion that can finalize pending paste:
         let isAcceptShortcut = settingsManager.isAutocompletionAcceptKey(keyCode: keyCode, flags: flags)
             || settingsManager.isAutocompletionAcceptAllKey(keyCode: keyCode, flags: flags)
+            || settingsManager.isAutocompletionAcceptNextWordKey(keyCode: keyCode, flags: flags)
         if isAcceptShortcut && accessibilityService.hasPendingPaste {
             if interceptCompletionKeyEvent(event) {
                 return true // consumed

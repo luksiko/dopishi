@@ -52,4 +52,30 @@ final class TransientPasteboardTests: XCTestCase {
         TransientPasteboard.restore(emptySnapshot, pasteboard: pasteboard)
         XCTAssertNil(pasteboard.string(forType: .string))
     }
+
+    func testRestoreIfUnchangedPreservesUserCopyWhenChangeCountDiffers() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        pasteboard.clearContents()
+        pasteboard.setString("Original", forType: .string)
+        let snapshot = TransientPasteboard.snapshot(pasteboard: pasteboard)
+
+        let expectedCount = TransientPasteboard.writeString("Temporary", pasteboard: pasteboard)
+        // Simulate user copying new text before restore runs
+        pasteboard.clearContents()
+        pasteboard.setString("User New Copy", forType: .string)
+
+        TransientPasteboard.restoreIfUnchanged(snapshot, expectedChangeCount: expectedCount, pasteboard: pasteboard)
+        XCTAssertEqual(pasteboard.string(forType: .string), "User New Copy")
+    }
+
+    func testRestoreIfUnchangedRestoresWhenChangeCountMatches() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        pasteboard.clearContents()
+        pasteboard.setString("Original", forType: .string)
+        let snapshot = TransientPasteboard.snapshot(pasteboard: pasteboard)
+
+        let expectedCount = TransientPasteboard.writeString("Temporary", pasteboard: pasteboard)
+        TransientPasteboard.restoreIfUnchanged(snapshot, expectedChangeCount: expectedCount, pasteboard: pasteboard)
+        XCTAssertEqual(pasteboard.string(forType: .string), "Original")
+    }
 }

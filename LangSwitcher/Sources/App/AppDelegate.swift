@@ -4,7 +4,7 @@ import UserNotifications
 import Darwin
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     
     let settingsManager = SettingsManager.shared
     let conversionLogStore = ConversionLogStore.shared
@@ -16,7 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var textConverter = TextConverter(settingsManager: settingsManager)
     private lazy var autoCorrectionService = AutoCorrectionService(
         settingsManager: settingsManager,
-        textConverter: textConverter
+        textConverter: textConverter,
+        accessibilityService: accessibilityService
     )
     
     private var healthTimer: Timer?
@@ -135,7 +136,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         autoCorrectionService.checkHealth()
         healthTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.autoCorrectionService.checkHealth() }
+            Task { @MainActor in
+                self?.autoCorrectionService.checkHealth()
+                self?.layoutSwitcher.upgradeToEventTapIfNeeded()
+                self?.dictationSwitcher.upgradeToEventTapIfNeeded()
+            }
         }
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(systemDidWake), name: NSWorkspace.didWakeNotification, object: nil
@@ -171,6 +176,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func systemDidWake() {
         guard ownsInstance else { return }
         autoCorrectionService.checkHealth()
+        layoutSwitcher.upgradeToEventTapIfNeeded()
+        dictationSwitcher.upgradeToEventTapIfNeeded()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -255,8 +262,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     
     /// Track whether we've already shown the permission alert this session
     private var hasShownPermissionAlert = false
-    
+    private var isPerformingConversion = false
+
     func performConversion() {
+        Task { @MainActor [weak self] in
+            await self?.runConversion()
+        }
+    }
+
+    private func runConversion() async {
+        guard !isPerformingConversion else { return }
+        isPerformingConversion = true
+        defer { isPerformingConversion = false }
+
         let hasPerm = AccessibilityService.hasAccessibilityPermission
         NSLog("[LangSwitcher] performConversion() called, hasAccessibilityPermission=\(hasPerm)")
         
@@ -272,7 +290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var capturedInput: String?
         var capturedOutput: String?
         var capturedTargetLayout: String?
-        let success = accessibilityService.getAndReplaceSelectedText { [weak self] (text: String) -> String? in
+        let success = await accessibilityService.getAndReplaceSelectedText { [weak self] (text: String) -> String? in
             NSLog("[LangSwitcher] getAndReplaceSelectedText got text (len=\(text.count))")
             capturedInput = text
             if let info = self?.textConverter.convertSelectedTextWithInfo(text) {
@@ -289,7 +307,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSLog("[LangSwitcher] Direct conversion succeeded")
             settingsManager.incrementConversionCount()
             logConversion(input: capturedInput, output: capturedOutput, mode: "direct", targetLayoutID: capturedTargetLayout)
-            switchLayoutIfNeeded(targetLayoutID: capturedTargetLayout, conversionOccurred: true)
+            let lastConverted = Self.didConvertLastWord(input: capturedInput ?? "", output: capturedOutput ?? "")
+            switchLayoutIfNeeded(targetLayoutID: capturedTargetLayout, conversionOccurred: true, lastWordConverted: lastConverted)
             playFeedback()
             showConversionNotification(input: capturedInput, output: capturedOutput)
             return
@@ -297,10 +316,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         
         // Smart conversion fallback when no text is explicitly selected
         NSLog("[LangSwitcher] Direct conversion failed/no selection. Trying smart conversion after short delay...")
-        usleep(50_000) // 50ms — give time for physical modifier release to settle
-        let converted = performSmartConversion()
+        try? await Task.sleep(nanoseconds: 50_000_000) // 50ms — give time for physical modifier release to settle
+        let converted = await performSmartConversion()
         if !converted {
-            switchLayoutIfNeeded(targetLayoutID: nil, conversionOccurred: false)
+            switchLayoutIfNeeded(targetLayoutID: nil, conversionOccurred: false, lastWordConverted: false)
         }
     }
     
@@ -308,7 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     
     /// Routes to the appropriate smart conversion strategy based on user settings
     @discardableResult
-    private func performSmartConversion() -> Bool {
+    private func performSmartConversion() async -> Bool {
         let mode = settingsManager.smartConversionMode
         NSLog("[LangSwitcher] performSmartConversion() mode=\(mode.displayName)")
         
@@ -318,20 +337,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return false
             
         case .lastWord:
-            return performLastWordConversion()
+            return await performLastWordConversion()
             
         case .greedyLine:
-            return performGreedyLineConversion()
+            return await performGreedyLineConversion()
         }
     }
     
     /// Last Word mode: select one word left, convert if it looks wrong
     @discardableResult
-    private func performLastWordConversion() -> Bool {
+    private func performLastWordConversion() async -> Bool {
         var capturedInput: String?
         var capturedOutput: String?
         var capturedTargetLayout: String?
-        let success = accessibilityService.selectAndReplaceLastWord { [weak self] (text: String) -> String? in
+        let success = await accessibilityService.selectAndReplaceLastWord { [weak self] (text: String) -> String? in
             guard let self = self else { return nil }
             NSLog("[LangSwitcher] lastWord got text (len=\(text.count))")
             
@@ -349,7 +368,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if success {
             settingsManager.incrementConversionCount()
             logConversion(input: capturedInput, output: capturedOutput, mode: "lastWord", targetLayoutID: capturedTargetLayout)
-            switchLayoutIfNeeded(targetLayoutID: capturedTargetLayout, conversionOccurred: true)
+            switchLayoutIfNeeded(targetLayoutID: capturedTargetLayout, conversionOccurred: true, lastWordConverted: true)
             playFeedback()
             showConversionNotification(input: capturedInput, output: capturedOutput)
         }
@@ -359,9 +378,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Greedy Line mode: select to line start, find boundary, convert wrong-layout tail.
     /// If Thought Recovery is enabled, span-level reconstruction runs first.
     @discardableResult
-    private func performGreedyLineConversion() -> Bool {
+    private func performGreedyLineConversion() async -> Bool {
         if settingsManager.thoughtRecoveryPreview, settingsManager.thoughtRecoveryEnabled {
-            performRecoveryPreview()
+            await runRecoveryPreview()
             return true
         }
 
@@ -369,7 +388,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var capturedOutput: String?
         var capturedTargetLayout: String?
         var usedRecovery = false
-        let success = accessibilityService.selectLineAndReplace { [weak self] (lineText: String) -> String? in
+        let success = await accessibilityService.selectLineAndReplace { [weak self] (lineText: String) -> String? in
             guard let self = self else { return nil }
             NSLog("[LangSwitcher] greedyLine got line (len=\(lineText.count))")
             
@@ -401,7 +420,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 mode: usedRecovery ? "thoughtRecovery" : "greedyLine",
                 targetLayoutID: capturedTargetLayout
             )
-            switchLayoutIfNeeded(targetLayoutID: capturedTargetLayout, conversionOccurred: true)
+            let lastConverted = Self.didConvertLastWord(input: capturedInput ?? "", output: capturedOutput ?? "")
+            switchLayoutIfNeeded(targetLayoutID: capturedTargetLayout, conversionOccurred: true, lastWordConverted: lastConverted)
             playFeedback()
             showConversionNotification(input: capturedInput, output: capturedOutput)
         }
@@ -414,15 +434,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var recoveryTargetApp: NSRunningApplication?
     private var recoveryOriginalText: String?
     private var recoveryPlan: ThoughtRecovery.Plan?
+    private var isClosingRecoveryForAction = false
+
+    func performRecoveryPreview() {
+        Task { @MainActor [weak self] in
+            await self?.runRecoveryPreview()
+        }
+    }
 
     /// Select the line but keep the selection active, decode it and show the
     /// reconstruction with its alternatives. The app the line came from gets the
     /// paste back (or its selection collapsed) once the user decides.
-    func performRecoveryPreview() {
+    private func runRecoveryPreview() async {
         guard recoveryPreviewWindow == nil else { return }
         recoveryTargetApp = NSWorkspace.shared.frontmostApplication
 
-        guard let line = accessibilityService.selectLineKeepingSelection() else {
+        guard let line = await accessibilityService.selectLineKeepingSelection() else {
             resetRecoveryState()
             return
         }
@@ -439,6 +466,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showRecoveryPreview(plan: ThoughtRecovery.Plan) {
         NSApp.activate(ignoringOtherApps: true)
+        isClosingRecoveryForAction = false
 
         let view = RecoveryPreviewView(
             plan: plan,
@@ -448,6 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onCopy: { [weak self] text in
                 guard let self = self else { return }
                 self.accessibilityService.copyToPasteboard(text)
+                self.isClosingRecoveryForAction = true
                 self.closeRecoveryPreview()
                 self.restorationAfterRecovery(action: .collapse)
                 self.resetRecoveryState()
@@ -457,6 +486,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onCancel: { [weak self] in
                 guard let self = self else { return }
+                self.isClosingRecoveryForAction = true
                 self.closeRecoveryPreview()
                 self.restorationAfterRecovery(action: .collapse)
                 self.resetRecoveryState()
@@ -474,22 +504,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.center()
         window.contentView = NSHostingView(rootView: view)
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.level = .floating
         window.makeKeyAndOrderFront(nil)
         recoveryPreviewWindow = window
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow, win === recoveryPreviewWindow else { return }
+        recoveryPreviewWindow = nil
+        if !isClosingRecoveryForAction {
+            restorationAfterRecovery(action: .collapse)
+            resetRecoveryState()
+        }
     }
 
     /// Paste the chosen reconstruction into the app the line came from.
     private func applyRecovery(_ text: String) {
         let original = recoveryOriginalText
         let target = recoveryPlan?.primaryTargetLayoutID
+        isClosingRecoveryForAction = true
         closeRecoveryPreview()
         restorationAfterRecovery(action: .paste(text))
 
         settingsManager.incrementConversionCount()
         settingsManager.incrementRecoveryCount()
         logConversion(input: original, output: text, mode: "thoughtRecovery", targetLayoutID: target)
-        switchLayoutIfNeeded(targetLayoutID: target, conversionOccurred: true)
+        let lastConverted = Self.didConvertLastWord(input: original ?? "", output: text)
+        switchLayoutIfNeeded(targetLayoutID: target, conversionOccurred: true, lastWordConverted: lastConverted)
         playFeedback()
         showConversionNotification(input: original, output: text)
         resetRecoveryState()
@@ -499,6 +541,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// never rewritten again.
     private func revertRecovery() {
         let original = recoveryOriginalText
+        isClosingRecoveryForAction = true
         closeRecoveryPreview()
         restorationAfterRecovery(action: .collapse)
 
@@ -539,6 +582,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recoveryTargetApp = nil
         recoveryOriginalText = nil
         recoveryPlan = nil
+        isClosingRecoveryForAction = false
+    }
+
+    static func didConvertLastWord(input: String, output: String) -> Bool {
+        let extractLastWord: (String) -> String = { text in
+            var end = text.endIndex
+            while end > text.startIndex {
+                let prev = text.index(before: end)
+                if text[prev].isLetter || text[prev].isNumber { break }
+                end = prev
+            }
+            var start = end
+            while start > text.startIndex {
+                let prev = text.index(before: start)
+                if !text[prev].isLetter && !text[prev].isNumber { break }
+                start = prev
+            }
+            return String(text[start..<end])
+        }
+        let inWord = extractLastWord(input)
+        let outWord = extractLastWord(output)
+        if inWord.isEmpty && outWord.isEmpty {
+            return input != output
+        }
+        return inWord != outWord
     }
 
 
@@ -591,7 +659,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Layout Switch
     
     /// Switch system keyboard layout to the target after conversion, based on user's setting.
-    private func switchLayoutIfNeeded(targetLayoutID: String?, conversionOccurred: Bool) {
+    private func switchLayoutIfNeeded(targetLayoutID: String?, conversionOccurred: Bool, lastWordConverted: Bool) {
         switch settingsManager.layoutSwitchMode {
         case .always:
             if let targetLayoutID = targetLayoutID, !targetLayoutID.isEmpty {
@@ -599,7 +667,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else {
                 _ = KeyboardLayoutDetector.switchToNextLayout(among: settingsManager.enabledLayouts)
             }
-        case .ifLastWordConverted, .ifAnyWordConverted:
+        case .ifLastWordConverted:
+            if lastWordConverted, let targetLayoutID = targetLayoutID, !targetLayoutID.isEmpty {
+                KeyboardLayoutDetector.switchToLayout(targetLayoutID)
+            }
+        case .ifAnyWordConverted:
             if conversionOccurred, let targetLayoutID = targetLayoutID, !targetLayoutID.isEmpty {
                 KeyboardLayoutDetector.switchToLayout(targetLayoutID)
             }

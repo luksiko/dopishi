@@ -138,6 +138,7 @@ enum AutoCorrectionGate {
 
         // 2. AXUIElement window inspection (if provided)
         if let win = windowElement {
+            AXUIElementSetMessagingTimeout(win, 0.1)
             var titleRef: CFTypeRef?
             if AXUIElementCopyAttributeValue(win, kAXTitleAttribute as CFString, &titleRef) == .success,
                let str = (titleRef as? String)?.lowercased() {

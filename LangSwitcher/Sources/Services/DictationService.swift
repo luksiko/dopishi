@@ -90,7 +90,7 @@ final class DictationService {
     private(set) var state: State = .idle
     var isActive: Bool { state != .idle }
 
-    private let audioEngine = AVAudioEngine()
+    private var audioEngine: AVAudioEngine?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var speechRecognizer: SFSpeechRecognizer?
@@ -191,7 +191,9 @@ final class DictationService {
             request.requiresOnDeviceRecognition = true
         }
 
-        let inputNode = audioEngine.inputNode
+        let engine = self.audioEngine ?? AVAudioEngine()
+        self.audioEngine = engine
+        let inputNode = engine.inputNode
         let recordingFormat = inputNode.outputFormat(forBus: 0)
         guard recordingFormat.sampleRate > 0, recordingFormat.channelCount > 0 else {
             NSLog("[LangSwitcher] Dictation: invalid audio input format")
@@ -205,8 +207,8 @@ final class DictationService {
         }
 
         do {
-            audioEngine.prepare()
-            try audioEngine.start()
+            engine.prepare()
+            try engine.start()
         } catch {
             NSLog("[LangSwitcher] Dictation: failed to start AVAudioEngine: \(error.localizedDescription)")
             inputNode.removeTap(onBus: 0)
@@ -280,10 +282,12 @@ final class DictationService {
         state = .finalizing
         pendingAccessibilityService = accessibilityService
 
-        if audioEngine.isRunning {
-            audioEngine.stop()
+        if let engine = audioEngine {
+            if engine.isRunning {
+                engine.stop()
+            }
+            engine.inputNode.removeTap(onBus: 0)
         }
-        audioEngine.inputNode.removeTap(onBus: 0)
         recognitionRequest?.endAudio()
 
         NSSound(named: "Pop")?.play()
@@ -354,11 +358,13 @@ final class DictationService {
     }
 
     private func teardownAudioAndRecognition() {
-        if audioEngine.isRunning {
-            audioEngine.stop()
+        if let engine = audioEngine {
+            if engine.isRunning {
+                engine.stop()
+            }
+            engine.inputNode.removeTap(onBus: 0)
+            engine.reset()
         }
-        audioEngine.inputNode.removeTap(onBus: 0)
-        audioEngine.reset()
         recognitionRequest?.endAudio()
         recognitionRequest = nil
         recognitionTask?.cancel()

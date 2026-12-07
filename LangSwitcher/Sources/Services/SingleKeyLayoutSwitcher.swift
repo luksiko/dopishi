@@ -114,6 +114,8 @@ final class SingleKeyLayoutSwitcher {
     typealias SwitchAction = () -> Void
     
     private var action: SwitchAction?
+    private var registeredKey: LayoutSwitchKey = .disabled
+    private var isUsingEventTap: Bool = false
     let detector = SingleKeyDetector()
     
     private var eventTap: CFMachPort?
@@ -137,13 +139,29 @@ final class SingleKeyLayoutSwitcher {
         guard key != .disabled else { return }
         
         self.action = action
+        self.registeredKey = key
         detector.targetKey = key
         
         // First try creating a CGEventTap for zero latency and event consumption (Caps Lock)
-        if !installEventTap() {
+        if installEventTap() {
+            isUsingEventTap = true
+        } else {
+            isUsingEventTap = false
             NSLog("[LangSwitcher] SingleKeyLayoutSwitcher: CGEventTap not available, falling back to NSEvent monitors")
             installNSEventMonitors()
         }
+    }
+
+    /// Upgrades from NSEvent fallback monitors to a CGEventTap once Accessibility permission is granted.
+    func upgradeToEventTapIfNeeded() {
+        guard !isUsingEventTap,
+              registeredKey != .disabled,
+              let savedAction = action,
+              AXIsProcessTrusted() else {
+            return
+        }
+        NSLog("[LangSwitcher] SingleKeyLayoutSwitcher: Accessibility granted, upgrading to CGEventTap for \(registeredKey.rawValue)")
+        register(key: registeredKey, action: savedAction)
     }
     
     /// Unregister all active monitors and event taps
@@ -166,6 +184,8 @@ final class SingleKeyLayoutSwitcher {
         if let m = mouseLocalMonitor { NSEvent.removeMonitor(m); mouseLocalMonitor = nil }
         
         action = nil
+        registeredKey = .disabled
+        isUsingEventTap = false
         detector.reset()
         detector.targetKey = .disabled
     }

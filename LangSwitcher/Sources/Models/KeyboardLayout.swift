@@ -151,12 +151,18 @@ enum LayoutCharacterMap {
     private static let dynamicCacheLock = NSLock()
     private static var dynamicCache: [String: [Character: Character]] = [:]
     private static var dynamicOptionCache: [String: [Character: Character]] = [:]
+    private static var reverseMapCache: [String: [Character: Character]] = [:]
+    private static var reverseOptionMapCache: [String: [Character: Character]] = [:]
+    private static var characterSetCache: [String: Set<Character>] = [:]
 
     /// Clear cached dynamic character maps (e.g. when system input sources change)
     static func clearDynamicCache() {
         dynamicCacheLock.lock()
         dynamicCache.removeAll()
         dynamicOptionCache.removeAll()
+        reverseMapCache.removeAll()
+        reverseOptionMapCache.removeAll()
+        characterSetCache.removeAll()
         dynamicCacheLock.unlock()
     }
 
@@ -346,5 +352,59 @@ enum LayoutCharacterMap {
         
         NSLog("[LangSwitcher] characterMap: no match for '\(layoutID)'")
         return nil
+    }
+
+    /// Cached reverse character map (`layoutChar -> qwertyKey`) for a layout identifier.
+    static func reverseCharacterMap(for layoutID: String) -> [Character: Character]? {
+        let lowered = layoutID.lowercased()
+        dynamicCacheLock.lock()
+        if let cached = reverseMapCache[lowered] {
+            dynamicCacheLock.unlock()
+            return cached
+        }
+        dynamicCacheLock.unlock()
+
+        guard let forward = characterMap(for: layoutID) else { return nil }
+        let reversed = Dictionary(forward.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
+        dynamicCacheLock.lock()
+        reverseMapCache[lowered] = reversed
+        dynamicCacheLock.unlock()
+        return reversed
+    }
+
+    /// Cached reverse Option-layer map (`optionChar -> qwertyKey`) for a layout identifier.
+    static func reverseOptionCharacterMap(for layoutID: String) -> [Character: Character]? {
+        let lowered = layoutID.lowercased()
+        dynamicCacheLock.lock()
+        if let cached = reverseOptionMapCache[lowered] {
+            dynamicCacheLock.unlock()
+            return cached
+        }
+        dynamicCacheLock.unlock()
+
+        guard let forward = optionCharacterMap(for: layoutID) else { return nil }
+        let reversed = Dictionary(forward.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
+        dynamicCacheLock.lock()
+        reverseOptionMapCache[lowered] = reversed
+        dynamicCacheLock.unlock()
+        return reversed
+    }
+
+    /// Cached set of characters belonging to a layout identifier.
+    static func characterSet(for layoutID: String) -> Set<Character>? {
+        let lowered = layoutID.lowercased()
+        dynamicCacheLock.lock()
+        if let cached = characterSetCache[lowered] {
+            dynamicCacheLock.unlock()
+            return cached
+        }
+        dynamicCacheLock.unlock()
+
+        guard let map = characterMap(for: layoutID) else { return nil }
+        let chars = Set(map.values)
+        dynamicCacheLock.lock()
+        characterSetCache[lowered] = chars
+        dynamicCacheLock.unlock()
+        return chars
     }
 }

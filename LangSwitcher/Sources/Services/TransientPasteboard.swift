@@ -52,4 +52,15 @@ public enum TransientPasteboard {
             pasteboard.writeObjects([item])
         }
     }
+
+    /// Restores a previously captured clipboard snapshot only if the pasteboard has not
+    /// changed since `expectedChangeCount` (so user copies are never overwritten).
+    public static func restoreIfUnchanged(
+        _ snapshot: [[(NSPasteboard.PasteboardType, Data)]],
+        expectedChangeCount: Int,
+        pasteboard: NSPasteboard = .general
+    ) {
+        guard pasteboard.changeCount == expectedChangeCount else { return }
+        restore(snapshot, pasteboard: pasteboard)
+    }
 }

@@ -114,14 +114,14 @@ final class AccessibilityService {
 
     /// Get selected text and replace it using clipboard-based approach.
     /// Returns false if no text was selected/copied.
-    func getAndReplaceSelectedText(with converter: (String) -> String?) -> Bool {
+    func getAndReplaceSelectedText(with converter: (String) -> String?) async -> Bool {
         let pasteboard = NSPasteboard.general
         let savedContents = savePasteboard()
 
         // Copy selected text (try native AX menu action first, fallback to ⌘C)
         pasteboard.clearContents()
         performCopy()
-        usleep(150_000) // 150ms — give target app time to process copy
+        try? await Task.sleep(nanoseconds: 150_000_000) // 150ms — give target app time to process copy
 
         guard let selectedText = pasteboard.string(forType: .string),
               !selectedText.isEmpty else {
@@ -141,11 +141,11 @@ final class AccessibilityService {
         NSLog("[LangSwitcher] getAndReplaceSelectedText: pasting converted text (len=\(convertedText.count))")
 
         // Paste converted text
-        TransientPasteboard.writeString(convertedText)
+        let expectedChangeCount = TransientPasteboard.writeString(convertedText)
         simulatePaste()
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            self.restorePasteboard(savedContents)
+            TransientPasteboard.restoreIfUnchanged(savedContents, expectedChangeCount: expectedChangeCount)
         }
 
         return true
@@ -156,7 +156,7 @@ final class AccessibilityService {
     /// Select from cursor to start of line (⌘⇧←), copy, pass to converter,
     /// paste the result back. The converter is responsible for determining
     /// which portion to convert and returning the full replacement text.
-    func selectLineAndReplace(with converter: (String) -> String?) -> Bool {
+    func selectLineAndReplace(with converter: (String) -> String?) async -> Bool {
         let pasteboard = NSPasteboard.general
         let savedContents = savePasteboard()
 
@@ -164,12 +164,12 @@ final class AccessibilityService {
 
         // Select from cursor to beginning of line: Cmd+Shift+Left
         simulateSelectToLineStart()
-        usleep(150_000) // 150ms
+        try? await Task.sleep(nanoseconds: 150_000_000) // 150ms
 
         // Copy the selection (native AX menu copy first, fallback to ⌘C)
         pasteboard.clearContents()
         performCopy()
-        usleep(150_000) // 150ms
+        try? await Task.sleep(nanoseconds: 150_000_000) // 150ms
 
         guard let selectedText = pasteboard.string(forType: .string),
               !selectedText.isEmpty else {
@@ -191,11 +191,11 @@ final class AccessibilityService {
         NSLog("[LangSwitcher] selectLineAndReplace: pasting (len=\(convertedText.count))")
 
         // Paste (replaces the entire selection from cursor to line start)
-        TransientPasteboard.writeString(convertedText)
+        let expectedChangeCount = TransientPasteboard.writeString(convertedText)
         simulatePaste()
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            self.restorePasteboard(savedContents)
+            TransientPasteboard.restoreIfUnchanged(savedContents, expectedChangeCount: expectedChangeCount)
         }
 
         return true
@@ -206,7 +206,7 @@ final class AccessibilityService {
     /// When no text is selected, select the last typed word/chunk via
     /// Option+Shift+Left (select word left), copy it, convert, paste back.
     /// This selects the word just before the cursor.
-    func selectAndReplaceLastWord(with converter: (String) -> String?) -> Bool {
+    func selectAndReplaceLastWord(with converter: (String) -> String?) async -> Bool {
         let pasteboard = NSPasteboard.general
         let savedContents = savePasteboard()
 
@@ -214,22 +214,22 @@ final class AccessibilityService {
 
         // First, try selecting last word: Shift+Option+Left arrow selects one word left
         simulateSelectWordLeft()
-        usleep(150_000) // 150ms — give target app time to process selection
+        try? await Task.sleep(nanoseconds: 150_000_000) // 150ms — give target app time to process selection
 
         // Copy the selection (native AX menu copy first, fallback to ⌘C)
         pasteboard.clearContents()
         performCopy()
-        usleep(150_000) // 150ms — give target app time to process ⌘C
+        try? await Task.sleep(nanoseconds: 150_000_000) // 150ms — give target app time to process ⌘C
 
         var selectedText = pasteboard.string(forType: .string) ?? ""
         if !selectedText.isEmpty && selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             // Only whitespace was selected (user had typed a trailing space). Extend selection one more word left!
             NSLog("[LangSwitcher] selectAndReplaceLastWord: only whitespace selected, extending selection left...")
             simulateSelectWordLeft()
-            usleep(150_000)
+            try? await Task.sleep(nanoseconds: 150_000_000)
             pasteboard.clearContents()
             performCopy()
-            usleep(150_000)
+            try? await Task.sleep(nanoseconds: 150_000_000)
             selectedText = pasteboard.string(forType: .string) ?? ""
         }
 
@@ -253,11 +253,11 @@ final class AccessibilityService {
         NSLog("[LangSwitcher] selectAndReplaceLastWord: pasting converted (len=\(convertedText.count))")
 
         // Paste converted text (replaces the selection)
-        TransientPasteboard.writeString(convertedText)
+        let expectedChangeCount = TransientPasteboard.writeString(convertedText)
         simulatePaste()
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            self.restorePasteboard(savedContents)
+            TransientPasteboard.restoreIfUnchanged(savedContents, expectedChangeCount: expectedChangeCount)
         }
 
         return true
@@ -435,23 +435,25 @@ final class AccessibilityService {
             completion?()
             return
         }
-        if pendingInsertRestoreWorkItem == nil {
+        if savedInsertPasteboardContents == nil {
             savedInsertPasteboardContents = savePasteboard()
         }
         pendingInsertRestoreWorkItem?.cancel()
-        TransientPasteboard.writeString(text)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
-            self.simulatePaste()
+        let expectedChangeCount = TransientPasteboard.writeString(text)
+        let restoreItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if let savedContents = self.savedInsertPasteboardContents {
+                TransientPasteboard.restoreIfUnchanged(savedContents, expectedChangeCount: expectedChangeCount)
+            }
+            self.savedInsertPasteboardContents = nil
+            self.pendingInsertRestoreWorkItem = nil
+        }
+        self.pendingInsertRestoreWorkItem = restoreItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+            self?.simulatePaste()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 completion?()
             }
-            let restoreItem = DispatchWorkItem { [weak self] in
-                guard let self, let savedContents = self.savedInsertPasteboardContents else { return }
-                self.restorePasteboard(savedContents)
-                self.savedInsertPasteboardContents = nil
-                self.pendingInsertRestoreWorkItem = nil
-            }
-            self.pendingInsertRestoreWorkItem = restoreItem
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: restoreItem)
         }
     }
@@ -507,17 +509,17 @@ final class AccessibilityService {
     /// which decides what to paste while the user looks at the options. The
     /// caller must put the target app back in front before pasting or
     /// deselecting (the selection survives the app losing focus).
-    func selectLineKeepingSelection() -> String? {
+    func selectLineKeepingSelection() async -> String? {
         let pasteboard = NSPasteboard.general
         let savedContents = savePasteboard()
 
         NSLog("[LangSwitcher] selectLineKeepingSelection: selecting to line start...")
         simulateSelectToLineStart()
-        usleep(150_000)
+        try? await Task.sleep(nanoseconds: 150_000_000)
 
         pasteboard.clearContents()
         performCopy()
-        usleep(150_000)
+        try? await Task.sleep(nanoseconds: 150_000_000)
 
         guard let selectedText = pasteboard.string(forType: .string),
               !selectedText.isEmpty else {
@@ -535,9 +537,13 @@ final class AccessibilityService {
     /// Paste `text` into the focused app, replacing the active selection.
     /// The caller is responsible for bringing the target app to the front.
     func pasteReplacingSelection(_ text: String) {
-        TransientPasteboard.writeString(text)
+        let savedContents = savePasteboard()
+        let expectedChangeCount = TransientPasteboard.writeString(text)
         NSLog("[LangSwitcher] pasteReplacingSelection (len=\(text.count))")
         simulatePaste()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            TransientPasteboard.restoreIfUnchanged(savedContents, expectedChangeCount: expectedChangeCount)
+        }
     }
 
     struct PreparedReplacement: Equatable {

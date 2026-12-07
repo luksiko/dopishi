@@ -12,7 +12,7 @@ final class LayoutMapper {
         from sourceLayoutID: String,
         to targetLayoutID: String
     ) -> String? {
-        guard let sourceMap = LayoutCharacterMap.characterMap(for: sourceLayoutID) else {
+        guard let reverseSource = LayoutCharacterMap.reverseCharacterMap(for: sourceLayoutID) else {
             NSLog("[LangSwitcher] LayoutMapper.convert: no characterMap for source '\(sourceLayoutID)'")
             return nil
         }
@@ -21,23 +21,13 @@ final class LayoutMapper {
             return nil
         }
         
-        // Build reverse source map: character -> physical key position (QWERTY index)
-        // Source map is: qwerty_char -> source_layout_char
-        // We need: source_layout_char -> qwerty_char
-        let reverseSource = Dictionary(sourceMap.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
-        
-        // For each character in input:
-        // 1. Find which physical key produced it in source layout (reverse lookup)
-        // 2. Map that physical key to target layout character
-        //
         // Punctuation preservation rule:
         // If the source char is NOT a letter and the converted result is also NOT a letter,
         // keep the original character. This handles cases like "?" -> "," where the user
         // intentionally typed "?" and it should stay "?", not become ",".
         // But ";" -> "ж" still converts because the target is a letter.
         let isPolishSource = sourceLayoutID.lowercased().contains("polish")
-        let sourceOptionMap = LayoutCharacterMap.optionCharacterMap(for: sourceLayoutID) ?? [:]
-        let reverseSourceOption = Dictionary(sourceOptionMap.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
+        let reverseSourceOption = LayoutCharacterMap.reverseOptionCharacterMap(for: sourceLayoutID) ?? [:]
         let targetOptionMap = LayoutCharacterMap.optionCharacterMap(for: targetLayoutID) ?? [:]
 
         var result = ""
@@ -89,11 +79,10 @@ final class LayoutMapper {
         let currentLayoutID = KeyboardLayoutDetector.getCurrentLayout()?.id
         
         for layoutID in candidateLayouts {
-            guard let map = LayoutCharacterMap.characterMap(for: layoutID) else {
+            guard let layoutChars = LayoutCharacterMap.characterSet(for: layoutID) else {
                 NSLog("[LangSwitcher] detectSourceLayout: no characterMap for '\(layoutID)'")
                 continue
             }
-            let layoutChars = Set(map.values)
             let score = text.filter { layoutChars.contains($0) }.count
             NSLog("[LangSwitcher] detectSourceLayout: layout '\(layoutID)' score=\(score) for '\(text)'")
             if score > bestScore {

@@ -100,6 +100,15 @@ final class HotkeyManager {
     
     // MARK: - Regular Hotkey Registration
     
+    /// Pure predicate: matches regular hotkey modifiers ignoring Caps Lock, Fn, and NumPad flags.
+    static func matchesRegularHotkey(
+        eventFlags: NSEvent.ModifierFlags,
+        targetModifiers: NSEvent.ModifierFlags
+    ) -> Bool {
+        let relevant: NSEvent.ModifierFlags = [.command, .option, .control, .shift]
+        return eventFlags.intersection(relevant) == targetModifiers.intersection(relevant)
+    }
+
     /// Register a regular global hotkey (modifier + key)
     func register(
         keyCode: UInt16,
@@ -112,20 +121,14 @@ final class HotkeyManager {
         
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self = self else { return }
-            let eventMods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            let targetMods = modifiers.intersection(.deviceIndependentFlagsMask)
-            
-            if event.keyCode == keyCode && eventMods == targetMods {
+            if event.keyCode == keyCode && Self.matchesRegularHotkey(eventFlags: event.modifierFlags, targetModifiers: modifiers) {
                 self.action?()
             }
         }
         
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self = self else { return event }
-            let eventMods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            let targetMods = modifiers.intersection(.deviceIndependentFlagsMask)
-            
-            if event.keyCode == keyCode && eventMods == targetMods {
+            if event.keyCode == keyCode && Self.matchesRegularHotkey(eventFlags: event.modifierFlags, targetModifiers: modifiers) {
                 self.action?()
                 return nil
             }

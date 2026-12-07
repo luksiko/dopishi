@@ -173,4 +173,21 @@ final class HotkeyManagerTests: XCTestCase {
         XCTAssertFalse(HotkeyManager.isPlainSpaceEvent(
             keyCode: 0x00, modifierFlags: [], isRepeat: false))
     }
+
+    // MARK: - matchesRegularHotkey
+
+    func testRegularHotkeyMatchesWithCapsLockOrFunctionFlags() {
+        XCTAssertTrue(HotkeyManager.matchesRegularHotkey(
+            eventFlags: [.option, .capsLock],
+            targetModifiers: .option
+        ))
+        XCTAssertTrue(HotkeyManager.matchesRegularHotkey(
+            eventFlags: [.command, .shift, .function, .numericPad],
+            targetModifiers: [.command, .shift]
+        ))
+        XCTAssertFalse(HotkeyManager.matchesRegularHotkey(
+            eventFlags: [.command, .option],
+            targetModifiers: .option
+        ))
+    }
 }
