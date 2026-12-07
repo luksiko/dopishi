@@ -59,6 +59,7 @@
 		E10000010000000000000044 /* AppAISettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000044 /* AppAISettings.swift */; };
 		E10000010000000000000045 /* AIModelProfiler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000045 /* AIModelProfiler.swift */; };
 		E10000010000000000000046 /* UserTextHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000046 /* UserTextHistoryStore.swift */; };
+		E1000001000000000000014C /* ClipboardContextService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000014C /* ClipboardContextService.swift */; };
 		E10000010000000000000047 /* ScreenContextService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000047 /* ScreenContextService.swift */; };
 		E10000010000000000000048 /* TerminalPromptExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000048 /* TerminalPromptExtractor.swift */; };
 		E10000010000000000000050 /* AILocalEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000049 /* AILocalEngine.swift */; };
@@ -99,6 +100,7 @@
 		E1000001000000000000006C /* AppOverridesManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000006C /* AppOverridesManager.swift */; };
 		E1000001000000000000006D /* DictationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000006D /* DictationService.swift */; };
 		E1000001000000000000014B /* DictationServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000014B /* DictationServiceTests.swift */; };
+		E1000001000000000000014D /* ClipboardContextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000014D /* ClipboardContextTests.swift */; };
 		E1000001000000000000014A /* AppOverridesManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000014A /* AppOverridesManagerTests.swift */; };
 		E10000010000000000000059 /* CompletionStatsTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000059 /* CompletionStatsTracker.swift */; };
 		E1000001000000000000005A /* KeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000005A /* KeyboardView.swift */; };
@@ -208,6 +210,7 @@
 		E10000020000000000000044 /* AppAISettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppAISettings.swift; sourceTree = "<group>"; };
 		E10000020000000000000045 /* AIModelProfiler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIModelProfiler.swift; sourceTree = "<group>"; };
 		E10000020000000000000046 /* UserTextHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserTextHistoryStore.swift; sourceTree = "<group>"; };
+		E1000002000000000000014C /* ClipboardContextService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardContextService.swift; sourceTree = "<group>"; };
 		E10000020000000000000047 /* ScreenContextService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenContextService.swift; sourceTree = "<group>"; };
 		E10000020000000000000048 /* TerminalPromptExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalPromptExtractor.swift; sourceTree = "<group>"; };
 		E10000020000000000000049 /* AILocalEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AILocalEngine.swift; sourceTree = "<group>"; };
@@ -287,6 +290,7 @@
 		E1000002000000000000006C /* AppOverridesManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppOverridesManager.swift; sourceTree = "<group>"; };
 		E1000002000000000000006D /* DictationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationService.swift; sourceTree = "<group>"; };
 		E1000002000000000000014B /* DictationServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationServiceTests.swift; sourceTree = "<group>"; };
+		E1000002000000000000014D /* ClipboardContextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardContextTests.swift; sourceTree = "<group>"; };
 		E1000002000000000000014A /* AppOverridesManagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppOverridesManagerTests.swift; sourceTree = "<group>"; };
 		E10000030000000000000001 /* Dopishi.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Dopishi.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E10000030000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -413,6 +417,7 @@
 				E10000020000000000000043 /* FieldAnchorOverlayController.swift */,
 				E10000020000000000000045 /* AIModelProfiler.swift */,
 				E10000020000000000000046 /* UserTextHistoryStore.swift */,
+				E1000002000000000000014C /* ClipboardContextService.swift */,
 				E10000020000000000000047 /* ScreenContextService.swift */,
 				E10000020000000000000048 /* TerminalPromptExtractor.swift */,
 				E10000020000000000000049 /* AILocalEngine.swift */,
@@ -533,6 +538,7 @@
 				E10000020000000000000148 /* ExtractionCacheTests.swift */,
 				E10000020000000000000149 /* TerminalExtractionTests.swift */,
 				E1000002000000000000014B /* DictationServiceTests.swift */,
+				E1000002000000000000014D /* ClipboardContextTests.swift */,
 				E1000002000000000000014A /* AppOverridesManagerTests.swift */,
 			);
 			path = LangSwitcherTests;
@@ -700,6 +706,7 @@
 				E10000010000000000000044 /* AppAISettings.swift in Sources */,
 				E10000010000000000000045 /* AIModelProfiler.swift in Sources */,
 				E10000010000000000000046 /* UserTextHistoryStore.swift in Sources */,
+				E1000001000000000000014C /* ClipboardContextService.swift in Sources */,
 				E10000010000000000000047 /* ScreenContextService.swift in Sources */,
 				E10000010000000000000048 /* TerminalPromptExtractor.swift in Sources */,
 				E10000010000000000000050 /* AILocalEngine.swift in Sources */,
@@ -786,6 +793,7 @@
 				E10000010000000000000148 /* ExtractionCacheTests.swift in Sources */,
 				E10000010000000000000149 /* TerminalExtractionTests.swift in Sources */,
 				E1000001000000000000014B /* DictationServiceTests.swift in Sources */,
+				E1000001000000000000014D /* ClipboardContextTests.swift in Sources */,
 				E1000001000000000000014A /* AppOverridesManagerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -925,7 +933,7 @@
 				CODE_SIGN_ENTITLEMENTS = LangSwitcher/LangSwitcher.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 26;
+				CURRENT_PROJECT_VERSION = 27;
 				DEVELOPMENT_TEAM = VSU327SFT6;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -937,7 +945,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.5.19;
+				MARKETING_VERSION = 1.5.20;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -959,7 +967,7 @@
 				CODE_SIGN_ENTITLEMENTS = LangSwitcher/LangSwitcher.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 26;
+				CURRENT_PROJECT_VERSION = 27;
 				DEVELOPMENT_TEAM = VSU327SFT6;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -971,7 +979,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.5.19;
+				MARKETING_VERSION = 1.5.20;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -990,10 +998,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 26;
+				CURRENT_PROJECT_VERSION = 27;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.5.19;
+				MARKETING_VERSION = 1.5.20;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dopishi.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -1007,10 +1015,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 26;
+				CURRENT_PROJECT_VERSION = 27;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.5.19;
+				MARKETING_VERSION = 1.5.20;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dopishi.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;

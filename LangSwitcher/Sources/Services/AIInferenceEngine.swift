@@ -322,6 +322,7 @@ final class AIInferenceEngine: ObservableObject {
         isCyrillic: Bool,
         instructions: String?,
         screenContext: String?,
+        clipboardContext: String? = nil,
         hasPendingQuestion: Bool,
         appName: String?,
         windowTitle: String?,
@@ -377,6 +378,10 @@ final class AIInferenceEngine: ObservableObject {
         }
         let extra = instructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !extra.isEmpty { system += "\n" + extra }
+        if let clip = clipboardContext?.trimmingCharacters(in: .whitespacesAndNewlines), !clip.isEmpty {
+            let clipHeader = isCyrillic ? "Буфер обмена:" : "Recent clipboard:"
+            system += "\n\(clipHeader)\n\(clip)"
+        }
         if let screenContext = screenContext?.trimmingCharacters(in: .whitespacesAndNewlines), !screenContext.isEmpty {
             system += "\n" + screenContext + "\nStay strictly grounded in the conversation context. Never introduce unrelated topics, books, or quotes."
         }
@@ -398,6 +403,7 @@ final class AIInferenceEngine: ObservableObject {
         afterCaret: String,
         instructions: String?,
         screenContext: String? = nil,
+        clipboardContext: String? = nil,
         hasPendingQuestion: Bool = false,
         appName: String? = nil,
         windowTitle: String? = nil,
@@ -410,6 +416,7 @@ final class AIInferenceEngine: ObservableObject {
             isCyrillic: isCyrillic,
             instructions: instructions,
             screenContext: screenContext,
+            clipboardContext: clipboardContext,
             hasPendingQuestion: hasPendingQuestion,
             appName: appName,
             windowTitle: windowTitle,
@@ -425,6 +432,7 @@ final class AIInferenceEngine: ObservableObject {
     nonisolated static func buildInstructPrefillMessages(
         instructions: String?,
         screenContext: String?,
+        clipboardContext: String? = nil,
         hasPendingQuestion: Bool,
         appName: String?,
         windowTitle: String?,
@@ -438,6 +446,7 @@ final class AIInferenceEngine: ObservableObject {
             isCyrillic: isCyrillic,
             instructions: instructions,
             screenContext: screenContext,
+            clipboardContext: clipboardContext,
             hasPendingQuestion: hasPendingQuestion,
             appName: appName,
             windowTitle: windowTitle,
@@ -469,6 +478,7 @@ final class AIInferenceEngine: ObservableObject {
         context: String,
         instructions: String?,
         screenContext: String?,
+        clipboardContext: String? = nil,
         appName: String?,
         windowTitle: String?,
         webDomain: String?,
@@ -483,6 +493,10 @@ final class AIInferenceEngine: ObservableObject {
             prefix += (isCyr ? "Контекст диалога:\n" : "Conversation context:\n") + screen + "\n\n"
         } else if let title = windowTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
             prefix += (isCyr ? "Тема: " : "Topic: ") + title + "\n\n"
+        }
+
+        if let clip = clipboardContext?.trimmingCharacters(in: .whitespacesAndNewlines), !clip.isEmpty {
+            prefix += (isCyr ? "Буфер обмена:\n" : "Recent clipboard:\n") + clip + "\n\n"
         }
 
         let styleItems = [instructions, persona]
@@ -504,6 +518,7 @@ final class AIInferenceEngine: ObservableObject {
         afterCaret: String,
         instructions: String?,
         screenContext: String?,
+        clipboardContext: String? = nil,
         appName: String?,
         windowTitle: String?,
         webDomain: String?,
@@ -514,6 +529,7 @@ final class AIInferenceEngine: ObservableObject {
             context: context,
             instructions: instructions,
             screenContext: screenContext,
+            clipboardContext: clipboardContext,
             appName: appName,
             windowTitle: windowTitle,
             webDomain: webDomain,
@@ -535,6 +551,24 @@ final class AIInferenceEngine: ObservableObject {
         // A standalone trailing-space token biases BPE models toward numbers.
         // Let the model generate its own leading word separator, then reconcile it.
         context.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+    }
+
+    /// Strips short partial word prefix back to the preceding word boundary and returns the
+    /// required first-token prefix (`" " + wordBuffer`) so the model samples whole word tokens cleanly.
+    nonisolated static func tokenHealedPrompt(context: String, wordBuffer: String) -> (prompt: String, requiredPrefix: String?) {
+        let fallback = (prompt: continuationPrefix(context), requiredPrefix: nil as String?)
+        guard !wordBuffer.isEmpty, wordBuffer.count <= 6, context.hasSuffix(wordBuffer) else {
+            return fallback
+        }
+        let beforeWord = String(context.dropLast(wordBuffer.count))
+        guard let lastChar = beforeWord.last, lastChar == " " || lastChar == "\t" else {
+            return fallback
+        }
+        let trimmedBeforeWord = continuationPrefix(beforeWord)
+        guard !trimmedBeforeWord.isEmpty else {
+            return fallback
+        }
+        return (prompt: trimmedBeforeWord, requiredPrefix: " " + wordBuffer)
     }
 
     nonisolated static func healedContinuation(_ raw: String, wordBuffer: String) -> String? {
@@ -676,6 +710,7 @@ final class AIInferenceEngine: ObservableObject {
         maxWords: Int = 3,
         customInstructions: String? = nil,
         screenContext: String? = nil,
+        clipboardContext: String? = nil,
         hasPendingQuestion: Bool = false,
         appName: String? = nil,
         windowTitle: String? = nil,
@@ -689,6 +724,7 @@ final class AIInferenceEngine: ObservableObject {
             maxWords: maxWords,
             customInstructions: customInstructions,
             screenContext: screenContext,
+            clipboardContext: clipboardContext,
             hasPendingQuestion: hasPendingQuestion,
             appName: appName,
             windowTitle: windowTitle,
@@ -698,6 +734,148 @@ final class AIInferenceEngine: ObservableObject {
         )
     }
 
+    private func assembleNativePrompt(
+        usesChatTemplate: Bool,
+        rawPrompt: String,
+        context: String,
+        afterCaret: String,
+        customInstructions: String?,
+        screenContext: String?,
+        clipboardContext: String?,
+        hasPendingQuestion: Bool,
+        appName: String?,
+        windowTitle: String?,
+        webDomain: String?,
+        persona: String?,
+        allowProfanity: Bool,
+        isCyrillic: Bool
+    ) async -> String {
+        if usesChatTemplate && afterCaret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let instructMessages = Self.buildInstructPrefillMessages(
+                instructions: customInstructions,
+                screenContext: screenContext,
+                clipboardContext: clipboardContext,
+                hasPendingQuestion: hasPendingQuestion,
+                appName: appName,
+                windowTitle: windowTitle,
+                webDomain: webDomain,
+                persona: persona,
+                allowProfanity: allowProfanity,
+                isCyrillic: isCyrillic,
+                afterCaret: afterCaret
+            )
+            if let rendered = await AILocalEngine.shared.applyChatTemplate(messages: instructMessages, addAssistant: true) {
+                return Self.assembleInstructPrefillPrompt(renderedTemplate: rendered, rawPrompt: rawPrompt)
+            }
+        }
+        return Self.buildCompletionPrompt(
+            context: context,
+            rawPrompt: rawPrompt,
+            afterCaret: afterCaret,
+            instructions: customInstructions,
+            screenContext: screenContext,
+            clipboardContext: clipboardContext,
+            appName: appName,
+            windowTitle: windowTitle,
+            webDomain: webDomain,
+            persona: persona,
+            allowProfanity: allowProfanity
+        )
+    }
+
+    private func runNativeGenerationAttempt(
+        nativePrompt: String,
+        context: String,
+        afterCaret: String,
+        wordBuffer: String,
+        maxWords: Int,
+        healsWord: Bool,
+        requireStrictHealedMatch: Bool,
+        requireLeadingSpace: Bool,
+        requiredPrefix: String?,
+        screenContext: String?,
+        allowProfanity: Bool,
+        effectiveTemp: Float,
+        onToken: (@MainActor @Sendable (String) -> Void)?
+    ) async -> String? {
+        let streamCancelled = OSAllocatedUnfairLock(initialState: false)
+        do {
+            let generated = try await withTaskCancellationHandler {
+                try await AILocalEngine.shared.generateContinuation(
+                    prompt: nativePrompt,
+                    maxTokens: Self.predictionTokenBudget(context: context, maxWords: maxWords),
+                    temperature: effectiveTemp,
+                    stopAtWordBoundary: maxWords == 1,
+                    requireLeadingSpace: requireLeadingSpace,
+                    requiredPrefix: requiredPrefix,
+                    minFirstTokenProbability: (requiredPrefix != nil) ? 0.0 : 0.08,
+                    minNumericFirstTokenProbability: 0.45
+                ) { partial in
+                    guard !streamCancelled.withLock({ $0 }) else { return }
+                    var currentRaw = partial
+                    var wordBufferAlreadyStripped = false
+                    if healsWord {
+                        if let healed = Self.healedContinuation(currentRaw, wordBuffer: wordBuffer) {
+                            currentRaw = healed
+                            wordBufferAlreadyStripped = true
+                        } else if requireStrictHealedMatch {
+                            return
+                        }
+                    }
+                    if let cleaned = Self.cleanAndTrimContinuation(
+                        raw: currentRaw,
+                        context: context,
+                        wordBuffer: wordBufferAlreadyStripped ? "" : wordBuffer,
+                        maxWords: maxWords,
+                        afterCaret: afterCaret,
+                        screenContext: screenContext,
+                        allowProfanity: allowProfanity,
+                        allowSpellCheck: false
+                    ) {
+                        let formatted = context.last?.isWhitespace == true ? cleaned.trimmingCharacters(in: .whitespaces) : cleaned
+                        if !formatted.isEmpty {
+                            Task { @MainActor in
+                                guard !streamCancelled.withLock({ $0 }) else { return }
+                                onToken?(formatted)
+                            }
+                        }
+                    }
+                }
+            } onCancel: {
+                streamCancelled.withLock { $0 = true }
+            }
+            guard !Task.isCancelled else { return nil }
+            var currentRaw = generated
+            var wordBufferAlreadyStripped = false
+            if healsWord {
+                if let healed = Self.healedContinuation(currentRaw, wordBuffer: wordBuffer) {
+                    currentRaw = healed
+                    wordBufferAlreadyStripped = true
+                } else if requireStrictHealedMatch {
+                    return nil
+                }
+            }
+            if let cleaned = Self.cleanAndTrimContinuation(
+                raw: currentRaw,
+                context: context,
+                wordBuffer: wordBufferAlreadyStripped ? "" : wordBuffer,
+                maxWords: maxWords,
+                afterCaret: afterCaret,
+                screenContext: screenContext,
+                allowProfanity: allowProfanity,
+                allowSpellCheck: true
+            ) {
+                return context.last?.isWhitespace == true ? cleaned.trimmingCharacters(in: .whitespaces) : cleaned
+            }
+            return nil
+        } catch {
+            if !Task.isCancelled {
+                NSLog("[LangSwitcher] In-process Metal AI inference failed: %@", error.localizedDescription)
+            }
+            return nil
+        }
+    }
+
     func predictContinuationStream(
         context: String,
         afterCaret: String = "",
@@ -705,6 +883,7 @@ final class AIInferenceEngine: ObservableObject {
         maxWords: Int = 3,
         customInstructions: String? = nil,
         screenContext: String? = nil,
+        clipboardContext: String? = nil,
         hasPendingQuestion: Bool = false,
         appName: String? = nil,
         windowTitle: String? = nil,
@@ -735,118 +914,85 @@ final class AIInferenceEngine: ObservableObject {
             let isCyr = Self.containsCyrillic(Self.activeParagraph(in: context))
             let persona = LoRAAdapterManager.shared.personaPrompt(for: isCyr)
             let usesChatTemplate = await modelUsesChatTemplate(at: model) ?? false
-            let nativePrompt: String
-            if usesChatTemplate && afterCaret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let instructMessages = Self.buildInstructPrefillMessages(
-                    instructions: customInstructions,
-                    screenContext: screenContext,
-                    hasPendingQuestion: hasPendingQuestion,
-                    appName: appName,
-                    windowTitle: windowTitle,
-                    webDomain: webDomain,
-                    persona: persona,
-                    allowProfanity: allowProfanity,
-                    isCyrillic: isCyr,
-                    afterCaret: afterCaret
-                )
-                if let rendered = await AILocalEngine.shared.applyChatTemplate(messages: instructMessages, addAssistant: true) {
-                    nativePrompt = Self.assembleInstructPrefillPrompt(renderedTemplate: rendered, rawPrompt: rawPrompt)
-                } else {
-                    nativePrompt = Self.buildCompletionPrompt(
+            let started = Date()
+            let effectiveTemp = LoRAAdapterManager.shared.effectiveTemperature(base: 0.2)
+
+            if afterCaret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let healedPlan = Self.tokenHealedPrompt(context: generationContext, wordBuffer: wordBuffer)
+                if let reqPrefix = healedPlan.requiredPrefix {
+                    let healedNativePrompt = await assembleNativePrompt(
+                        usesChatTemplate: usesChatTemplate,
+                        rawPrompt: healedPlan.prompt,
                         context: context,
-                        rawPrompt: rawPrompt,
                         afterCaret: afterCaret,
-                        instructions: customInstructions,
+                        customInstructions: customInstructions,
                         screenContext: screenContext,
+                        clipboardContext: clipboardContext,
+                        hasPendingQuestion: hasPendingQuestion,
                         appName: appName,
                         windowTitle: windowTitle,
                         webDomain: webDomain,
                         persona: persona,
-                        allowProfanity: allowProfanity
+                        allowProfanity: allowProfanity,
+                        isCyrillic: isCyr
                     )
+                    if let healedResult = await runNativeGenerationAttempt(
+                        nativePrompt: healedNativePrompt,
+                        context: context,
+                        afterCaret: afterCaret,
+                        wordBuffer: wordBuffer,
+                        maxWords: maxWords,
+                        healsWord: true,
+                        requireStrictHealedMatch: true,
+                        requireLeadingSpace: false,
+                        requiredPrefix: reqPrefix,
+                        screenContext: screenContext,
+                        allowProfanity: allowProfanity,
+                        effectiveTemp: effectiveTemp,
+                        onToken: onToken
+                    ) {
+                        NSLog("[LangSwitcher] In-process Metal AI inference completed (healed) in %.3fs", Date().timeIntervalSince(started))
+                        return healedResult
+                    }
+                    guard !Task.isCancelled else { return nil }
                 }
-            } else {
-                nativePrompt = Self.buildCompletionPrompt(
-                    context: context,
-                    rawPrompt: rawPrompt,
-                    afterCaret: afterCaret,
-                    instructions: customInstructions,
-                    screenContext: screenContext,
-                    appName: appName,
-                    windowTitle: windowTitle,
-                    webDomain: webDomain,
-                    persona: persona,
-                    allowProfanity: allowProfanity
-                )
             }
 
-            let started = Date()
-            let effectiveTemp = LoRAAdapterManager.shared.effectiveTemperature(base: 0.2)
-            let streamCancelled = OSAllocatedUnfairLock(initialState: false)
-            do {
-                let generated = try await withTaskCancellationHandler {
-                    try await AILocalEngine.shared.generateContinuation(
-                        prompt: nativePrompt,
-                        maxTokens: Self.predictionTokenBudget(context: context, maxWords: maxWords),
-                        temperature: effectiveTemp,
-                        stopAtWordBoundary: maxWords == 1,
-                        requireLeadingSpace: trailingSpaceStripped,
-                        minFirstTokenProbability: 0.08,
-                        minNumericFirstTokenProbability: 0.45
-                    ) { partial in
-                        guard !streamCancelled.withLock({ $0 }) else { return }
-                        var currentRaw = partial
-                        if healsWord, let healed = Self.healedContinuation(currentRaw, wordBuffer: wordBuffer) {
-                            currentRaw = healed
-                        }
-                        if let cleaned = Self.cleanAndTrimContinuation(
-                            raw: currentRaw,
-                            context: context,
-                            wordBuffer: healsWord ? "" : wordBuffer,
-                            maxWords: maxWords,
-                            afterCaret: afterCaret,
-                            screenContext: screenContext,
-                            allowProfanity: allowProfanity,
-                            allowSpellCheck: false
-                        ) {
-                            let formatted = context.last?.isWhitespace == true ? cleaned.trimmingCharacters(in: .whitespaces) : cleaned
-                            if !formatted.isEmpty {
-                                Task { @MainActor in
-                                    guard !streamCancelled.withLock({ $0 }) else { return }
-                                    onToken?(formatted)
-                                }
-                            }
-                        }
-                    }
-                } onCancel: {
-                    streamCancelled.withLock { $0 = true }
-                }
-                guard !Task.isCancelled else { return nil }
-                var currentRaw = generated
-                if healsWord, let healed = Self.healedContinuation(currentRaw, wordBuffer: wordBuffer) {
-                    currentRaw = healed
-                }
-                if let cleaned = Self.cleanAndTrimContinuation(
-                    raw: currentRaw,
-                    context: context,
-                    wordBuffer: healsWord ? "" : wordBuffer,
-                    maxWords: maxWords,
-                    afterCaret: afterCaret,
-                    screenContext: screenContext,
-                    allowProfanity: allowProfanity,
-                    allowSpellCheck: true
-                ) {
-                    let formatted = context.last?.isWhitespace == true ? cleaned.trimmingCharacters(in: .whitespaces) : cleaned
-                    NSLog("[LangSwitcher] In-process Metal AI inference completed in %.3fs", Date().timeIntervalSince(started))
-                    return formatted
-                }
-                return nil
-            } catch {
-                if !Task.isCancelled {
-                    NSLog("[LangSwitcher] In-process Metal AI inference failed: %@", error.localizedDescription)
-                }
-                return nil
+            let nativePrompt = await assembleNativePrompt(
+                usesChatTemplate: usesChatTemplate,
+                rawPrompt: rawPrompt,
+                context: context,
+                afterCaret: afterCaret,
+                customInstructions: customInstructions,
+                screenContext: screenContext,
+                clipboardContext: clipboardContext,
+                hasPendingQuestion: hasPendingQuestion,
+                appName: appName,
+                windowTitle: windowTitle,
+                webDomain: webDomain,
+                persona: persona,
+                allowProfanity: allowProfanity,
+                isCyrillic: isCyr
+            )
+            if let result = await runNativeGenerationAttempt(
+                nativePrompt: nativePrompt,
+                context: context,
+                afterCaret: afterCaret,
+                wordBuffer: wordBuffer,
+                maxWords: maxWords,
+                healsWord: healsWord,
+                requireStrictHealedMatch: false,
+                requireLeadingSpace: trailingSpaceStripped,
+                requiredPrefix: nil,
+                screenContext: screenContext,
+                allowProfanity: allowProfanity,
+                effectiveTemp: effectiveTemp,
+                onToken: onToken
+            ) {
+                NSLog("[LangSwitcher] In-process Metal AI inference completed in %.3fs", Date().timeIntervalSince(started))
+                return result
             }
+            return nil
         }
 
         let isCyr = Self.containsCyrillic(Self.activeParagraph(in: context))
@@ -857,6 +1003,7 @@ final class AIInferenceEngine: ObservableObject {
             afterCaret: afterCaret,
             instructions: customInstructions,
             screenContext: screenContext,
+            clipboardContext: clipboardContext,
             appName: appName,
             windowTitle: windowTitle,
             webDomain: webDomain,

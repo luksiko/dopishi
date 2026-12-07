@@ -732,6 +732,11 @@ Prüfen Sie auch: Datenschutz & Sicherheit → Eingabeüberwachung — Dopishi m
         "ai.persona.legal.desc": "Stil: Recht & Verträge. Verwende präzise Vertragsterminologie und vermeide Mehrdeutigkeiten.",
         "ai.persona.marketing.name": "Marketing & Kreativ",
         "ai.persona.marketing.desc": "Stil: Marketing & Kreativ. Schreibe ansprechend, ausdrucksstark und nutzenorientiert.",
+        "ai.clipboardContext.enable": "Zwischenablage für Kontext nutzen",
+        "ai.clipboardContext.desc": "Berücksichtigt kürzlich kopierten, nicht vertraulichen Text für passendere Vorschläge. Passwortmanager und Geheimnisse werden ausgeschlossen.",
+        "ai.userProfile.title": "Persönliches Profil",
+        "ai.userProfile.desc": "Beschreibe kurz, wer du bist und welche Sprachen oder welchen Tonfall du bevorzugst.",
+        "ai.userProfile.placeholder": "z. B. Mein Name ist Alex. Ich schreibe auf Deutsch und Englisch, klar und freundlich.",
     ]
 
     @MainActor static func register() {

@@ -437,5 +437,16 @@ final class AILocalEngineTests: XCTestCase {
         XCTAssertFalse(AILocalEngine.isPurelyNumericToken("   "))
         XCTAssertFalse(AILocalEngine.isPurelyNumericToken("..."))
     }
+
+    func testTokenMatchesPrefix() {
+        XCTAssertTrue(AILocalEngine.tokenMatchesPrefix(piece: " привет", requiredPrefix: " прив"))
+        XCTAssertTrue(AILocalEngine.tokenMatchesPrefix(piece: " при", requiredPrefix: " прив"))
+        XCTAssertTrue(AILocalEngine.tokenMatchesPrefix(piece: " Программа", requiredPrefix: " прог"))
+        XCTAssertFalse(AILocalEngine.tokenMatchesPrefix(piece: " пока", requiredPrefix: " прив"))
+        XCTAssertFalse(AILocalEngine.tokenMatchesPrefix(piece: " ", requiredPrefix: " прив"))
+        XCTAssertFalse(AILocalEngine.tokenMatchesPrefix(piece: "\t", requiredPrefix: "\tприв"))
+        XCTAssertFalse(AILocalEngine.tokenMatchesPrefix(piece: "", requiredPrefix: " прив"))
+        XCTAssertFalse(AILocalEngine.tokenMatchesPrefix(piece: " привет", requiredPrefix: ""))
+    }
 }
 

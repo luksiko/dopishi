@@ -732,6 +732,11 @@ Also check: Privacy & Security → Input Monitoring — Dopishi may need to be l
         "ai.persona.legal.desc":                 "Style: Legal & Contracts. Use strict contractual terminology, precise legal phrasing, and eliminate ambiguities.",
         "ai.persona.marketing.name":             "Marketing & Creative",
         "ai.persona.marketing.desc":             "Style: Marketing & Creative. Write engagingly, expressively, highlighting benefits and emotional resonance.",
+        "ai.clipboardContext.enable":            "Use clipboard for context",
+        "ai.clipboardContext.desc":              "Includes recently copied non-sensitive text so replies fit what you're working on. Password managers and secrets are automatically excluded.",
+        "ai.userProfile.title":                  "Personal Profile",
+        "ai.userProfile.desc":                   "Tell AI who you are and which languages or tone you prefer.",
+        "ai.userProfile.placeholder":            "e.g. My name is Alexey. I write in Russian and English in a clear, friendly tone.",
     ]
 
     @MainActor static func register() {

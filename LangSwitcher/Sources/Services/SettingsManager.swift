@@ -478,9 +478,19 @@ final class SettingsManager: ObservableObject {
         }
     }
 
+    /// Whether to include non-sensitive clipboard text as context for AI predictions. Default: true.
+    @Published var aiClipboardContextEnabled: Bool {
+        didSet { defaults.set(aiClipboardContextEnabled, forKey: Keys.aiClipboardContextEnabled) }
+    }
+
     /// User-defined system instructions for the AI assistant.
     @Published var aiCustomInstructions: String {
         didSet { defaults.set(aiCustomInstructions, forKey: Keys.aiCustomInstructions) }
+    }
+
+    /// Short personal profile ("who I am, languages, tone") included in AI context.
+    @Published var aiUserProfile: String {
+        didSet { defaults.set(aiUserProfile, forKey: Keys.aiUserProfile) }
     }
 
     /// Whether writing history and style personalization is enabled. Default: true.
@@ -753,8 +763,17 @@ final class SettingsManager: ObservableObject {
     
     // MARK: - Per-App AI Settings Management
     
-    func aiInstructions(for bundleID: String?, language: String? = nil) -> String {
+    func aiInstructions(
+        for bundleID: String?,
+        domain: String? = nil,
+        query: String? = nil,
+        language: String? = nil
+    ) -> String {
         var parts: [String] = []
+        let profile = aiUserProfile.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !profile.isEmpty {
+            parts.append(profile)
+        }
         let global = aiCustomInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
         if !global.isEmpty {
             parts.append(global)
@@ -770,7 +789,12 @@ final class SettingsManager: ObservableObject {
             }
         }
         if aiPersonalizationEnabled, let bid = bundleID {
-            if let stylePrompt = UserTextHistoryStore.shared.stylePrompt(for: bid, language: language) {
+            if let stylePrompt = UserTextHistoryStore.shared.stylePrompt(
+                for: bid,
+                domain: domain,
+                query: query,
+                language: language
+            ) {
                 parts.append(stylePrompt)
             }
         }
@@ -871,7 +895,9 @@ final class SettingsManager: ObservableObject {
         static let aiDebounceDelay = "aiDebounceDelay"
         static let aiStreamingEnabled = "aiStreamingEnabled"
         static let aiScreenContextEnabled = "aiScreenContextEnabled"
+        static let aiClipboardContextEnabled = "aiClipboardContextEnabled"
         static let aiCustomInstructions = "aiCustomInstructions"
+        static let aiUserProfile = "aiUserProfile"
         static let aiPersonalizationEnabled = "aiPersonalizationEnabled"
         static let perAppAISettings = "perAppAISettings"
         static let selectedModelId = "selectedModelId"
@@ -1004,7 +1030,9 @@ final class SettingsManager: ObservableObject {
         self.aiDebounceDelay = defaults.object(forKey: Keys.aiDebounceDelay) as? Double ?? 0.350        // Default: 350 ms
         self.aiStreamingEnabled = defaults.object(forKey: Keys.aiStreamingEnabled) as? Bool ?? true     // Default: ON
         self.aiScreenContextEnabled = defaults.object(forKey: Keys.aiScreenContextEnabled) as? Bool ?? true // Default: ON
+        self.aiClipboardContextEnabled = defaults.object(forKey: Keys.aiClipboardContextEnabled) as? Bool ?? true // Default: ON
         self.aiCustomInstructions = defaults.string(forKey: Keys.aiCustomInstructions) ?? ""
+        self.aiUserProfile = defaults.string(forKey: Keys.aiUserProfile) ?? ""
         self.aiPersonalizationEnabled = defaults.object(forKey: Keys.aiPersonalizationEnabled) as? Bool ?? true // Default: ON
         if let data = defaults.data(forKey: Keys.perAppAISettings),
            let savedPerApp = try? JSONDecoder().decode([String: AppAISettings].self, from: data) {

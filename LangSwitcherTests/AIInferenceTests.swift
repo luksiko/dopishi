@@ -898,4 +898,52 @@ extension AIInferenceTests {
         XCTAssertFalse(AIInferenceEngine.isValidAfterStrippedSpace("", trailingSpaceStripped: true))
         XCTAssertTrue(AIInferenceEngine.isValidAfterStrippedSpace("ик", trailingSpaceStripped: false))
     }
+
+    // MARK: - Stage 2 Token Healing & Clipboard Context Tests
+
+    func testTokenHealedPromptMidWordAndBoundaries() {
+        let midWord = AIInferenceEngine.tokenHealedPrompt(context: "Привет мир пр", wordBuffer: "пр")
+        XCTAssertEqual(midWord.prompt, "Привет мир")
+        XCTAssertEqual(midWord.requiredPrefix, " пр")
+
+        let noBuffer = AIInferenceEngine.tokenHealedPrompt(context: "Привет пр", wordBuffer: "")
+        XCTAssertEqual(noBuffer.prompt, "Привет пр")
+        XCTAssertNil(noBuffer.requiredPrefix)
+
+        let tooLong = AIInferenceEngine.tokenHealedPrompt(context: "Привет програм", wordBuffer: "програм")
+        XCTAssertEqual(tooLong.prompt, "Привет програм")
+        XCTAssertNil(tooLong.requiredPrefix)
+
+        let noLeadingSpace = AIInferenceEngine.tokenHealedPrompt(context: "пр", wordBuffer: "пр")
+        XCTAssertEqual(noLeadingSpace.prompt, "пр")
+        XCTAssertNil(noLeadingSpace.requiredPrefix)
+    }
+
+    func testClipboardContextIncludedInPrompts() {
+        let basePrefix = AIInferenceEngine.baseModelContextPrefix(
+            context: "Привет, ",
+            instructions: nil,
+            screenContext: nil,
+            clipboardContext: "Встреча в 15:00",
+            appName: nil,
+            windowTitle: nil,
+            webDomain: nil
+        )
+        XCTAssertTrue(basePrefix.contains("Буфер обмена:\nВстреча в 15:00"))
+
+        let instructMsgs = AIInferenceEngine.buildInstructPrefillMessages(
+            instructions: nil,
+            screenContext: nil,
+            clipboardContext: "Copied meeting link",
+            hasPendingQuestion: false,
+            appName: nil,
+            windowTitle: nil,
+            webDomain: nil,
+            persona: nil,
+            allowProfanity: true,
+            isCyrillic: false,
+            afterCaret: ""
+        )
+        XCTAssertTrue(instructMsgs[0].content.contains("Recent clipboard:\nCopied meeting link"))
+    }
 }

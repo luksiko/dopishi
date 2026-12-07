@@ -11,6 +11,25 @@ struct UserTextSnippet: Identifiable, Equatable {
     let text: String
     let wordCount: Int
     let language: String
+    let domain: String?
+
+    init(
+        id: Int64,
+        timestamp: Date,
+        bundleID: String,
+        text: String,
+        wordCount: Int,
+        language: String,
+        domain: String? = nil
+    ) {
+        self.id = id
+        self.timestamp = timestamp
+        self.bundleID = bundleID
+        self.text = text
+        self.wordCount = wordCount
+        self.language = language
+        self.domain = domain
+    }
 }
 
 // MARK: - User Text History Store
@@ -74,18 +93,64 @@ final class UserTextHistoryStore: ObservableObject {
             bundle_id TEXT NOT NULL,
             text TEXT NOT NULL,
             word_count INTEGER NOT NULL,
-            language TEXT NOT NULL
+            language TEXT NOT NULL,
+            domain TEXT
         );
-        CREATE INDEX IF NOT EXISTS idx_uth_bundle ON user_text_history(bundle_id);
-        CREATE INDEX IF NOT EXISTS idx_uth_time ON user_text_history(timestamp DESC);
-        CREATE INDEX IF NOT EXISTS idx_uth_bundle_lang ON user_text_history(bundle_id, language, timestamp DESC);
-        CREATE INDEX IF NOT EXISTS idx_uth_lang ON user_text_history(language, timestamp DESC);
         """
         var errMsg: UnsafeMutablePointer<CChar>?
         if sqlite3_exec(db, sql, nil, nil, &errMsg) != SQLITE_OK {
             let err = errMsg.map { String(cString: $0) } ?? "unknown"
             NSLog("[LangSwitcher] UserTextHistoryStore: failed to create table: %@", err)
             sqlite3_free(errMsg)
+        }
+
+        // Safely migrate existing databases lacking the domain column
+        _ = sqlite3_exec(db, "ALTER TABLE user_text_history ADD COLUMN domain TEXT;", nil, nil, nil)
+
+        let indexAndFTSSql = """
+        CREATE INDEX IF NOT EXISTS idx_uth_bundle ON user_text_history(bundle_id);
+        CREATE INDEX IF NOT EXISTS idx_uth_time ON user_text_history(timestamp DESC);
+        CREATE INDEX IF NOT EXISTS idx_uth_bundle_lang ON user_text_history(bundle_id, language, timestamp DESC);
+        CREATE INDEX IF NOT EXISTS idx_uth_lang ON user_text_history(language, timestamp DESC);
+        CREATE INDEX IF NOT EXISTS idx_uth_domain ON user_text_history(domain, timestamp DESC);
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS user_text_history_fts USING fts5(
+            text,
+            content='user_text_history',
+            content_rowid='id',
+            tokenize='unicode61 remove_diacritics 2'
+        );
+
+        CREATE TRIGGER IF NOT EXISTS uth_ai AFTER INSERT ON user_text_history BEGIN
+            INSERT INTO user_text_history_fts(rowid, text) VALUES (new.id, new.text);
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS uth_ad AFTER DELETE ON user_text_history BEGIN
+            INSERT INTO user_text_history_fts(user_text_history_fts, rowid, text) VALUES ('delete', old.id, old.text);
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS uth_au AFTER UPDATE ON user_text_history BEGIN
+            INSERT INTO user_text_history_fts(user_text_history_fts, rowid, text) VALUES ('delete', old.id, old.text);
+            INSERT INTO user_text_history_fts(rowid, text) VALUES (new.id, new.text);
+        END;
+        """
+        var ftsErr: UnsafeMutablePointer<CChar>?
+        if sqlite3_exec(db, indexAndFTSSql, nil, nil, &ftsErr) != SQLITE_OK {
+            let err = ftsErr.map { String(cString: $0) } ?? "unknown"
+            NSLog("[LangSwitcher] UserTextHistoryStore: failed to create FTS5 schema: %@", err)
+            sqlite3_free(ftsErr)
+            return
+        }
+
+        // Rebuild FTS index once if existing rows haven't been indexed yet.
+        // External-content FTS5 reads user_text_history directly, so check the shadow docsize table.
+        var checkStmt: OpaquePointer?
+        let checkSQL = "SELECT EXISTS(SELECT 1 FROM user_text_history) AND NOT EXISTS(SELECT 1 FROM user_text_history_fts_docsize);"
+        if sqlite3_prepare_v2(db, checkSQL, -1, &checkStmt, nil) == SQLITE_OK {
+            defer { sqlite3_finalize(checkStmt) }
+            if sqlite3_step(checkStmt) == SQLITE_ROW, sqlite3_column_int(checkStmt, 0) == 1 {
+                _ = sqlite3_exec(db, "INSERT INTO user_text_history_fts(user_text_history_fts) VALUES('rebuild');", nil, nil, nil)
+            }
         }
     }
     
@@ -122,6 +187,7 @@ final class UserTextHistoryStore: ObservableObject {
     func recordAcceptedSample(
         text: String,
         bundleID: String,
+        domain: String? = nil,
         role: String? = nil,
         subrole: String? = nil,
         windowTitle: String? = nil,
@@ -130,6 +196,7 @@ final class UserTextHistoryStore: ObservableObject {
         recordSnippet(
             text: text,
             bundleID: bundleID,
+            domain: domain,
             role: role,
             subrole: subrole,
             windowTitle: windowTitle,
@@ -140,6 +207,7 @@ final class UserTextHistoryStore: ObservableObject {
     func recordSnippet(
         text: String,
         bundleID: String,
+        domain: String? = nil,
         role: String? = nil,
         subrole: String? = nil,
         windowTitle: String? = nil,
@@ -179,13 +247,20 @@ final class UserTextHistoryStore: ObservableObject {
             }
         }()
         
+        let normalizedDomain: String? = {
+            guard let trimmed = domain?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+                return nil
+            }
+            return trimmed
+        }()
+
         // Check if identical or prefix of the latest snippet for this app
         if let latest = fetchLatestSnippet(for: bundleID) {
             if latest.text == sanitized {
                 return
             }
             if sanitized.hasPrefix(latest.text) && sanitized != latest.text {
-                updateSnippet(id: latest.id, newText: sanitized, wordCount: words.count)
+                updateSnippet(id: latest.id, newText: sanitized, wordCount: words.count, domain: normalizedDomain)
                 let oldWords = latest.text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
                 if words.count > oldWords.count && Array(words.prefix(oldWords.count)) == oldWords {
                     feedAdaptiveStore(
@@ -202,7 +277,7 @@ final class UserTextHistoryStore: ObservableObject {
             }
         }
         
-        insertSnippet(text: sanitized, bundleID: bundleID, wordCount: words.count, language: language)
+        insertSnippet(text: sanitized, bundleID: bundleID, wordCount: words.count, language: language, domain: normalizedDomain)
         feedAdaptiveStore(words: words)
         pruneIfNeeded()
     }
@@ -211,9 +286,9 @@ final class UserTextHistoryStore: ObservableObject {
         AutocompletionAdaptiveStore.shared.recordSentenceWords(words, initialPreviousWord: initialPreviousWord)
     }
     
-    private func insertSnippet(text: String, bundleID: String, wordCount: Int, language: String) {
+    private func insertSnippet(text: String, bundleID: String, wordCount: Int, language: String, domain: String?) {
         guard let db = db else { return }
-        let sql = "INSERT INTO user_text_history (timestamp, bundle_id, text, word_count, language) VALUES (?, ?, ?, ?, ?);"
+        let sql = "INSERT INTO user_text_history (timestamp, bundle_id, text, word_count, language, domain) VALUES (?, ?, ?, ?, ?, ?);"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
         defer { sqlite3_finalize(stmt) }
@@ -224,15 +299,20 @@ final class UserTextHistoryStore: ObservableObject {
         sqlite3_bind_text(stmt, 3, (text as NSString).utf8String, -1, Self.SQLITE_TRANSIENT)
         sqlite3_bind_int(stmt, 4, Int32(wordCount))
         sqlite3_bind_text(stmt, 5, (language as NSString).utf8String, -1, Self.SQLITE_TRANSIENT)
+        if let domain {
+            sqlite3_bind_text(stmt, 6, (domain as NSString).utf8String, -1, Self.SQLITE_TRANSIENT)
+        } else {
+            sqlite3_bind_null(stmt, 6)
+        }
         
         if sqlite3_step(stmt) == SQLITE_DONE {
             totalSnippetCount += 1
         }
     }
     
-    private func updateSnippet(id: Int64, newText: String, wordCount: Int) {
+    private func updateSnippet(id: Int64, newText: String, wordCount: Int, domain: String?) {
         guard let db = db else { return }
-        let sql = "UPDATE user_text_history SET text = ?, word_count = ?, timestamp = ? WHERE id = ?;"
+        let sql = "UPDATE user_text_history SET text = ?, word_count = ?, timestamp = ?, domain = COALESCE(?, domain) WHERE id = ?;"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
         defer { sqlite3_finalize(stmt) }
@@ -241,7 +321,12 @@ final class UserTextHistoryStore: ObservableObject {
         sqlite3_bind_text(stmt, 1, (newText as NSString).utf8String, -1, Self.SQLITE_TRANSIENT)
         sqlite3_bind_int(stmt, 2, Int32(wordCount))
         sqlite3_bind_double(stmt, 3, now)
-        sqlite3_bind_int64(stmt, 4, id)
+        if let domain {
+            sqlite3_bind_text(stmt, 4, (domain as NSString).utf8String, -1, Self.SQLITE_TRANSIENT)
+        } else {
+            sqlite3_bind_null(stmt, 4)
+        }
+        sqlite3_bind_int64(stmt, 5, id)
         
         _ = sqlite3_step(stmt)
     }
@@ -263,7 +348,7 @@ final class UserTextHistoryStore: ObservableObject {
         }
         
         let whereClause = conditions.isEmpty ? "" : "WHERE " + conditions.joined(separator: " AND ")
-        let sql = "SELECT id, timestamp, bundle_id, text, word_count, language FROM user_text_history \(whereClause) ORDER BY timestamp DESC LIMIT ?;"
+        let sql = "SELECT id, timestamp, bundle_id, text, word_count, language, domain FROM user_text_history \(whereClause) ORDER BY timestamp DESC LIMIT ?;"
         
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
@@ -282,22 +367,123 @@ final class UserTextHistoryStore: ObservableObject {
         
         var results: [UserTextSnippet] = []
         while sqlite3_step(stmt) == SQLITE_ROW {
-            let id = sqlite3_column_int64(stmt, 0)
-            let time = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1))
-            let bid = Self.columnString(stmt, 2)
-            let text = Self.columnString(stmt, 3)
-            let wc = Int(sqlite3_column_int(stmt, 4))
-            let lang = Self.columnString(stmt, 5)
-            results.append(UserTextSnippet(id: id, timestamp: time, bundleID: bid, text: text, wordCount: wc, language: lang))
+            results.append(Self.decodeSnippetRow(stmt))
+        }
+        return results
+    }
+
+    private static func decodeSnippetRow(_ stmt: OpaquePointer?) -> UserTextSnippet {
+        let id = sqlite3_column_int64(stmt, 0)
+        let time = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1))
+        let bid = columnString(stmt, 2)
+        let text = columnString(stmt, 3)
+        let wc = Int(sqlite3_column_int(stmt, 4))
+        let lang = columnString(stmt, 5)
+        let domainStr = columnOptionalString(stmt, 6)
+        return UserTextSnippet(id: id, timestamp: time, bundleID: bid, text: text, wordCount: wc, language: lang, domain: domainStr)
+    }
+
+    private static func columnOptionalString(_ stmt: OpaquePointer?, _ col: Int32) -> String? {
+        guard let ptr = sqlite3_column_text(stmt, col) else { return nil }
+        let s = String(cString: ptr)
+        return s.isEmpty ? nil : s
+    }
+
+    /// Extracts safe prefix-matching FTS5 terms from recent text for BM25 retrieval.
+    static func buildFTSQuery(from text: String) -> String? {
+        let tail = String(text.suffix(120))
+        let rawTokens = tail.components(separatedBy: CharacterSet.alphanumerics.inverted)
+        var selected: [String] = []
+        var seen = Set<String>()
+        for token in rawTokens.reversed() {
+            let cleaned = token.replacingOccurrences(of: "\"", with: "")
+            guard cleaned.count >= 3 else { continue }
+            let key = cleaned.lowercased()
+            guard seen.insert(key).inserted else { continue }
+            selected.append("\"\(cleaned)\"*")
+            if selected.count >= 8 { break }
+        }
+        guard !selected.isEmpty else { return nil }
+        return selected.reversed().joined(separator: " OR ")
+    }
+
+    /// Retrieves up to `limit` history snippets ranked by FTS5 BM25 relevance with app/domain boosts,
+    /// backfilling remaining slots with recent snippets from the same app.
+    func fetchRelevantSnippets(
+        query: String,
+        bundleID: String? = nil,
+        domain: String? = nil,
+        language: String? = nil,
+        limit: Int = 3
+    ) -> [UserTextSnippet] {
+        guard limit > 0 else { return [] }
+        var results: [UserTextSnippet] = []
+        var seenIDs = Set<Int64>()
+
+        if let db = db, let ftsQuery = Self.buildFTSQuery(from: query) {
+            let langCondition = language != nil ? "AND h.language = ? " : ""
+            let sql = """
+            SELECT h.id, h.timestamp, h.bundle_id, h.text, h.word_count, h.language, h.domain
+            FROM user_text_history h
+            JOIN user_text_history_fts f ON h.id = f.rowid
+            WHERE user_text_history_fts MATCH ? \(langCondition)
+            ORDER BY (bm25(user_text_history_fts) - (CASE WHEN h.domain = NULLIF(?, '') THEN 1.5 ELSE 0.0 END) - (CASE WHEN h.bundle_id = NULLIF(?, '') THEN 1.0 ELSE 0.0 END)) ASC
+            LIMIT ?;
+            """
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+                defer { sqlite3_finalize(stmt) }
+                var paramIndex: Int32 = 1
+                sqlite3_bind_text(stmt, paramIndex, (ftsQuery as NSString).utf8String, -1, Self.SQLITE_TRANSIENT)
+                paramIndex += 1
+                if let language {
+                    sqlite3_bind_text(stmt, paramIndex, (language as NSString).utf8String, -1, Self.SQLITE_TRANSIENT)
+                    paramIndex += 1
+                }
+                sqlite3_bind_text(stmt, paramIndex, ((domain ?? "") as NSString).utf8String, -1, Self.SQLITE_TRANSIENT)
+                paramIndex += 1
+                sqlite3_bind_text(stmt, paramIndex, ((bundleID ?? "") as NSString).utf8String, -1, Self.SQLITE_TRANSIENT)
+                paramIndex += 1
+                sqlite3_bind_int(stmt, paramIndex, Int32(limit))
+
+                while sqlite3_step(stmt) == SQLITE_ROW {
+                    let row = Self.decodeSnippetRow(stmt)
+                    if seenIDs.insert(row.id).inserted {
+                        results.append(row)
+                    }
+                }
+            }
+        }
+
+        if results.count < limit {
+            let fallback = fetchSnippets(for: bundleID, language: language, limit: limit)
+            for item in fallback where seenIDs.insert(item.id).inserted {
+                results.append(item)
+                if results.count >= limit { break }
+            }
         }
         return results
     }
     
-    /// Generates a compact few-shot style instruction matching the target language.
-    func stylePrompt(for bundleID: String, language: String? = nil, limit: Int = 3) -> String? {
-        var snippets = fetchSnippets(for: bundleID, language: language, limit: limit)
-        if snippets.isEmpty && language != nil {
-            snippets = fetchSnippets(for: bundleID, language: nil, limit: limit)
+    /// Generates a compact few-shot style instruction matching the target language and current topic.
+    func stylePrompt(
+        for bundleID: String,
+        domain: String? = nil,
+        query: String? = nil,
+        language: String? = nil,
+        limit: Int = 3
+    ) -> String? {
+        var snippets: [UserTextSnippet]
+        if let q = query, !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            snippets = fetchRelevantSnippets(query: q, bundleID: bundleID, domain: domain, language: language, limit: limit)
+            if snippets.isEmpty && language != nil {
+                snippets = fetchRelevantSnippets(query: q, bundleID: bundleID, domain: domain, language: nil, limit: limit)
+            }
+        } else {
+            snippets = fetchSnippets(for: bundleID, language: language, limit: limit)
+            if snippets.isEmpty && language != nil {
+                snippets = fetchSnippets(for: bundleID, language: nil, limit: limit)
+            }
         }
         guard !snippets.isEmpty else { return nil }
         

@@ -730,6 +730,11 @@ Vérifiez également : Confidentialité et sécurité → Surveillance de l’en
         "ai.persona.legal.desc":                 "Style : Juridique & Contrats. Utilisez une terminologie contractuelle stricte et sans ambiguïté.",
         "ai.persona.marketing.name":             "Marketing & Créatif",
         "ai.persona.marketing.desc":             "Style : Marketing & Créatif. Écrivez de manière engageante et expressive en mettant en valeur les bénéfices.",
+        "ai.clipboardContext.enable":            "Utiliser le presse-papiers comme contexte",
+        "ai.clipboardContext.desc":              "Prend en compte le texte non sensible récemment copié pour des suggestions plus pertinentes. Les gestionnaires de mots de passe et secrets sont exclus.",
+        "ai.userProfile.title":                  "Profil personnel",
+        "ai.userProfile.desc":                   "Indiquez qui vous êtes et quelles langues ou quel ton vous préférez.",
+        "ai.userProfile.placeholder":            "ex. Je m'appelle Alex. J'écris en français et en anglais sur un ton clair et amical.",
     ]
 
     @MainActor static func register() {

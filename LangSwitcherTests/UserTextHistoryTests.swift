@@ -1,4 +1,5 @@
 import XCTest
+import SQLite3
 @testable import LangSwitcher
 
 @MainActor
@@ -259,5 +260,105 @@ final class UserTextHistoryTests: XCTestCase {
             windowTitle: "Google Docs — Engineering Spec"
         )
         XCTAssertEqual(store.totalSnippetCount, 2)
+    }
+
+    // MARK: - Stage 2 FTS5 RAG & User Profile Tests
+
+    func testFTS5RelevanceRetrievalAndDomainBoost() {
+        store.recordSnippet(
+            text: "Обсуждение бюджета проекта на следующий квартал",
+            bundleID: "ru.keepcoder.Telegram"
+        )
+        store.recordSnippet(
+            text: "Рефакторинг сервиса авторизации и миграция токенов",
+            bundleID: "com.google.Chrome",
+            domain: "github.com"
+        )
+        store.recordSnippet(
+            text: "Сегодня заказал билеты на самолет в отпуск",
+            bundleID: "ru.keepcoder.Telegram"
+        )
+
+        let relevant = store.fetchRelevantSnippets(
+            query: "нужна миграция токенов для авторизации",
+            bundleID: "ru.keepcoder.Telegram",
+            domain: "github.com",
+            language: "ru",
+            limit: 2
+        )
+        XCTAssertEqual(relevant.count, 2)
+        XCTAssertEqual(relevant.first?.text, "Рефакторинг сервиса авторизации и миграция токенов")
+        XCTAssertEqual(relevant.first?.domain, "github.com")
+
+        // Domain boost breaks ties when two snippets contain the same keywords
+        store.recordSnippet(
+            text: "Deployment pipeline status check on staging",
+            bundleID: "com.google.Chrome",
+            domain: "docs.google.com"
+        )
+        store.recordSnippet(
+            text: "Deployment pipeline status check for release",
+            bundleID: "com.apple.Safari",
+            domain: "github.com"
+        )
+        let domainBoosted = store.fetchRelevantSnippets(
+            query: "deployment pipeline status",
+            bundleID: "com.apple.Notes",
+            domain: "github.com",
+            language: "en",
+            limit: 2
+        )
+        XCTAssertEqual(domainBoosted.first?.domain, "github.com")
+    }
+
+    func testUserProfileIncludedInAIInstructions() {
+        let settings = SettingsManager.shared
+        let prevProfile = settings.aiUserProfile
+        let prevPersonalization = settings.aiPersonalizationEnabled
+        defer {
+            settings.aiUserProfile = prevProfile
+            settings.aiPersonalizationEnabled = prevPersonalization
+        }
+
+        settings.aiPersonalizationEnabled = false
+        settings.aiUserProfile = "Меня зовут Алексей. Пишу на русском и английском."
+        let instructions = settings.aiInstructions(for: "com.apple.Notes")
+        XCTAssertTrue(instructions.hasPrefix("Меня зовут Алексей. Пишу на русском и английском."))
+    }
+
+    func testLegacyDatabaseRebuildsFTS5IndexOnOpen() {
+        let legacyPath = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test_legacy_uth_\(UUID().uuidString).sqlite").path
+        defer { try? FileManager.default.removeItem(atPath: legacyPath) }
+
+        var rawDB: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(legacyPath, &rawDB), SQLITE_OK)
+        let createLegacySQL = """
+        CREATE TABLE user_text_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp REAL NOT NULL,
+            bundle_id TEXT NOT NULL,
+            text TEXT NOT NULL,
+            word_count INTEGER NOT NULL,
+            language TEXT NOT NULL
+        );
+        INSERT INTO user_text_history (timestamp, bundle_id, text, word_count, language)
+        VALUES (1700000000.0, 'com.apple.Notes', 'Миграция старой базы данных прошла успешно', 6, 'ru');
+        INSERT INTO user_text_history (timestamp, bundle_id, text, word_count, language)
+        VALUES (1700000100.0, 'com.apple.Notes', 'Обычная заметка про погоду в городе', 6, 'ru');
+        """
+        XCTAssertEqual(sqlite3_exec(rawDB, createLegacySQL, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(rawDB)
+
+        let migratedStore = UserTextHistoryStore(databasePath: legacyPath)
+        XCTAssertEqual(migratedStore.totalSnippetCount, 2)
+
+        let matches = migratedStore.fetchRelevantSnippets(
+            query: "миграция старой базы",
+            bundleID: "com.apple.Notes",
+            language: "ru",
+            limit: 1
+        )
+        XCTAssertEqual(matches.first?.text, "Миграция старой базы данных прошла успешно")
     }
 }

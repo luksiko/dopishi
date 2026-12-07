@@ -463,6 +463,13 @@ struct AIAssistantSettingsTab: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
+                    Toggle(l10n.t("ai.clipboardContext.enable"), isOn: $settingsManager.aiClipboardContextEnabled)
+                        .padding(.top, 6)
+
+                    Text(l10n.t("ai.clipboardContext.desc"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
                     HStack {
                         Toggle(l10n.t("ai.deepContext"), isOn: $settingsManager.proDeepContextEnabled)
                         Spacer()
@@ -634,6 +641,38 @@ struct AIAssistantSettingsTab: View {
             // MARK: - Section 7: Personalization & Writing History
             Section(l10n.t("ai.personalization.title")) {
                 VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(l10n.t("ai.userProfile.title"))
+                            .font(.subheadline)
+                            .fontWeight(.medium)
+                        Text(l10n.t("ai.userProfile.desc"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        ZStack(alignment: .topLeading) {
+                            TextEditor(text: $settingsManager.aiUserProfile)
+                                .font(.body)
+                                .frame(minHeight: 54, maxHeight: 80)
+                                .padding(4)
+                                .background(Color(NSColor.textBackgroundColor))
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6)
+                                        .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                                )
+                            if settingsManager.aiUserProfile.isEmpty {
+                                Text(l10n.t("ai.userProfile.placeholder"))
+                                    .font(.body)
+                                    .foregroundStyle(.tertiary)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 8)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                    }
+
+                    Divider()
+                        .padding(.vertical, 2)
+
                     Toggle(l10n.t("ai.personalization.enable"), isOn: $settingsManager.aiPersonalizationEnabled)
 
                     Text(l10n.t("ai.personalization.desc"))

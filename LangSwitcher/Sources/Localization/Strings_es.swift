@@ -767,6 +767,11 @@ Comprueba también: Privacidad y seguridad → Monitorización de entrada: Dopis
         "ai.persona.legal.desc":          "Estilo: Legal y contratos. Usa terminología contractual estricta, redacción jurídica precisa y evita ambigüedades.",
         "ai.persona.marketing.name":      "Marketing y creativo",
         "ai.persona.marketing.desc":      "Estilo: Marketing y creativo. Escribe de forma atractiva y expresiva destacando beneficios y conexión emocional.",
+        "ai.clipboardContext.enable":     "Usar portapapeles como contexto",
+        "ai.clipboardContext.desc":       "Incluye texto copiado recientemente no sensible para mejorar las sugerencias. Se excluyen gestores de contraseñas y secretos.",
+        "ai.userProfile.title":           "Perfil personal",
+        "ai.userProfile.desc":            "Indica quién eres y qué idiomas o tono prefieres.",
+        "ai.userProfile.placeholder":     "p. ej. Me llamo Alex. Escribo en español e inglés con un tono claro y cercano.",
     ]
 
     @MainActor static func register() {

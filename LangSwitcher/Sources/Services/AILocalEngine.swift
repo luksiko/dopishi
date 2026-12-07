@@ -554,6 +554,35 @@ public actor AILocalEngine {
         }
     }
 
+    private func applyRepetitionPenalty(
+        logitsPtr: UnsafeMutablePointer<Float>,
+        vocabSize: Int,
+        repeatPenalty: Float,
+        recentTokens: [llama_token]
+    ) -> [(Int, Float)] {
+        var savedLogits: [(Int, Float)] = []
+        guard repeatPenalty > 1.0, !repeatPenalty.isNaN, !repeatPenalty.isInfinite, !recentTokens.isEmpty else {
+            return savedLogits
+        }
+        savedLogits.reserveCapacity(min(recentTokens.count, 64))
+        var seen = Set<llama_token>()
+        for tok in recentTokens.suffix(64) {
+            guard seen.insert(tok).inserted else { continue }
+            let idx = Int(tok)
+            guard idx >= 0 && idx < vocabSize else { continue }
+            let original = logitsPtr[idx]
+            savedLogits.append((idx, original))
+            logitsPtr[idx] = original > 0 ? original / repeatPenalty : original * repeatPenalty
+        }
+        return savedLogits
+    }
+
+    private func restoreLogits(_ savedLogits: [(Int, Float)], to logitsPtr: UnsafeMutablePointer<Float>) {
+        for (idx, original) in savedLogits {
+            logitsPtr[idx] = original
+        }
+    }
+
     /// Vectorized token sampling from model logits.
     /// Extracts raw logits pointer via llama_get_logits_ith(ctx, -1) and processes
     /// on Apple Silicon vector hardware (vDSP_maxvi for greedy, vDSP routines for temperature/top-k/top-p).
@@ -561,7 +590,7 @@ public actor AILocalEngine {
         temperature: Float = 0.2,
         topK: Int = 40,
         topP: Float = 0.9,
-        repeatPenalty: Float = 1.15,
+        repeatPenalty: Float = 1.08,
         recentTokens: [llama_token] = []
     ) -> llama_token? {
         guard let ctx = context, let v = vocab else { return nil }
@@ -569,25 +598,13 @@ public actor AILocalEngine {
         let vocabSize = Int(llama_vocab_n_tokens(v))
         guard vocabSize > 0 else { return nil }
 
-        // Apply repetition penalty if specified
-        var savedLogits: [(Int, Float)] = []
-        if repeatPenalty > 1.0 && !repeatPenalty.isNaN && !repeatPenalty.isInfinite && !recentTokens.isEmpty {
-            savedLogits.reserveCapacity(min(recentTokens.count, 64))
-            var seen = Set<llama_token>()
-            for tok in recentTokens.suffix(64) {
-                guard seen.insert(tok).inserted else { continue }
-                let idx = Int(tok)
-                guard idx >= 0 && idx < vocabSize else { continue }
-                let original = logitsPtr[idx]
-                savedLogits.append((idx, original))
-                logitsPtr[idx] = original > 0 ? original / repeatPenalty : original * repeatPenalty
-            }
-        }
-        defer {
-            for (idx, original) in savedLogits {
-                logitsPtr[idx] = original
-            }
-        }
+        let savedLogits = applyRepetitionPenalty(
+            logitsPtr: logitsPtr,
+            vocabSize: vocabSize,
+            repeatPenalty: repeatPenalty,
+            recentTokens: recentTokens
+        )
+        defer { restoreLogits(savedLogits, to: logitsPtr) }
 
         if temperature <= 0.05 || temperature.isNaN {
             return VectorizedSampler.sampleGreedy(logits: logitsPtr, count: vocabSize)
@@ -616,24 +633,13 @@ public actor AILocalEngine {
         let vocabSize = Int(llama_vocab_n_tokens(v))
         guard vocabSize > 0 else { return nil }
 
-        var savedLogits: [(Int, Float)] = []
-        if repeatPenalty > 1.0 && !repeatPenalty.isNaN && !repeatPenalty.isInfinite && !recentTokens.isEmpty {
-            savedLogits.reserveCapacity(min(recentTokens.count, 64))
-            var seen = Set<llama_token>()
-            for tok in recentTokens.suffix(64) {
-                guard seen.insert(tok).inserted else { continue }
-                let idx = Int(tok)
-                guard idx >= 0 && idx < vocabSize else { continue }
-                let original = logitsPtr[idx]
-                savedLogits.append((idx, original))
-                logitsPtr[idx] = original > 0 ? original / repeatPenalty : original * repeatPenalty
-            }
-        }
-        defer {
-            for (idx, original) in savedLogits {
-                logitsPtr[idx] = original
-            }
-        }
+        let savedLogits = applyRepetitionPenalty(
+            logitsPtr: logitsPtr,
+            vocabSize: vocabSize,
+            repeatPenalty: repeatPenalty,
+            recentTokens: recentTokens
+        )
+        defer { restoreLogits(savedLogits, to: logitsPtr) }
 
         return VectorizedSampler.sampleWithProbability(
             logits: logitsPtr,
@@ -643,6 +649,14 @@ public actor AILocalEngine {
             topP: topP,
             allowedPredicate: allowedPredicate
         )
+    }
+
+    /// Returns true if the decoded token piece matches or begins the required healed prefix (case-insensitive).
+    public nonisolated static func tokenMatchesPrefix(piece: String, requiredPrefix: String) -> Bool {
+        guard !piece.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !requiredPrefix.isEmpty else { return false }
+        let lp = piece.lowercased()
+        let lr = requiredPrefix.lowercased()
+        return lp.hasPrefix(lr) || lr.hasPrefix(lp)
     }
 
     /// Returns true if the token piece consists exclusively of digits and numeric separators (at least one digit).
@@ -782,6 +796,7 @@ public actor AILocalEngine {
         stopSequences: [String] = ["<|im_end|>", "<|endoftext|>", "<|im_start|>", "<end_of_turn>", "<start_of_turn>", "<|turn>", "<turn|>", "<eos>", "<|eot_id|>", "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>", "<|file_separator|>", "\n"],
         stopAtWordBoundary: Bool = false,
         requireLeadingSpace: Bool = false,
+        requiredPrefix: String? = nil,
         minFirstTokenProbability: Float = 0.0,
         minNumericFirstTokenProbability: Float = 0.0,
         isWarmup: Bool = false,
@@ -870,14 +885,29 @@ public actor AILocalEngine {
 
             let nextTok: llama_token
             if step == 0 && !isWarmup {
-                let predicate: ((llama_token) -> Bool)? = requireLeadingSpace ? { tok in
-                    guard !llama_vocab_is_eog(v, tok) else { return false }
-                    let p = self.tokenToPiece(token: tok)
-                    return p.hasPrefix(" ") || p.hasPrefix("\t")
-                } : nil
+                let activeTopK: Int
+                let predicate: ((llama_token) -> Bool)?
+                if let reqPrefix = requiredPrefix, !reqPrefix.isEmpty {
+                    activeTopK = 128
+                    predicate = { tok in
+                        guard !llama_vocab_is_eog(v, tok) else { return false }
+                        let p = self.tokenToPiece(token: tok)
+                        return Self.tokenMatchesPrefix(piece: p, requiredPrefix: reqPrefix)
+                    }
+                } else if requireLeadingSpace {
+                    activeTopK = 40
+                    predicate = { tok in
+                        guard !llama_vocab_is_eog(v, tok) else { return false }
+                        let p = self.tokenToPiece(token: tok)
+                        return p.hasPrefix(" ") || p.hasPrefix("\t")
+                    }
+                } else {
+                    activeTopK = 40
+                    predicate = nil
+                }
                 guard let decision = sampleTokenWithProbability(
                     temperature: temperature,
-                    topK: 40,
+                    topK: activeTopK,
                     topP: 0.9,
                     repeatPenalty: 1.08,
                     recentTokens: recentTokens,

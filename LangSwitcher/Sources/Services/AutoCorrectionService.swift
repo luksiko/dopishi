@@ -1317,9 +1317,19 @@ final class AutoCorrectionService {
         let lastLine = text.components(separatedBy: .newlines).last ?? text
         guard !AutoCorrectionGate.containsSensitiveInformation(lastLine) else { return }
         let windowInfo = accessibilityService.activeWindowContext()
+        var activeDomain: String?
+        if let app = NSWorkspace.shared.frontmostApplication,
+           BrowserDomainExtractor.isBrowser(bundleID: app.bundleIdentifier) {
+            activeDomain = BrowserDomainExtractor.shared.extractDomain(
+                pid: app.processIdentifier,
+                bundleID: app.bundleIdentifier ?? "",
+                focusedElement: accessibilityService.focusedTextElement()
+            )
+        }
         UserTextHistoryStore.shared.recordSnippet(
             text: lastLine,
             bundleID: currentBundleID,
+            domain: activeDomain,
             role: focus?.role,
             subrole: focus?.subrole,
             windowTitle: windowInfo.windowTitle,
@@ -1338,7 +1348,6 @@ final class AutoCorrectionService {
         let frontmostBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         guard settingsManager.isAIEnabled(for: frontmostBundleID),
               AppOverridesManager.shared.isAllowed(for: frontmostBundleID, isManualTrigger: force) else { return }
-        let instructions = settingsManager.aiInstructions(for: frontmostBundleID)
         let maxWords = settingsManager.aiMaxContinuationWords
 
         let effectiveDelay = force ? 0 : BatteryPowerManager.shared.effectiveDebounceDelay(baseDelay: settingsManager.aiDebounceDelay)
@@ -1367,7 +1376,6 @@ final class AutoCorrectionService {
 
             let liveContext = caretContext.textBeforeCaret
             let currentLang = AIInferenceEngine.containsCyrillic(liveContext) ? "ru" : "en"
-            let currentInstructions = self.settingsManager.aiInstructions(for: currentBundleID, language: currentLang)
 
             var screenContextText: String?
             var hasPendingQuestion = false
@@ -1393,6 +1401,16 @@ final class AutoCorrectionService {
             }
 
             guard self.currentAIRequestId == requestId else { return }
+
+            let currentInstructions = self.settingsManager.aiInstructions(
+                for: currentBundleID,
+                domain: webDomain,
+                query: liveContext,
+                language: currentLang
+            )
+            let clipboardContextText = self.settingsManager.aiClipboardContextEnabled
+                ? ClipboardContextService.currentClipboardContext(currentContext: liveContext)
+                : nil
 
             self.fieldAnchorController.updateContextState(
                 hasScreenContext: screenContextText != nil,
@@ -1423,6 +1441,7 @@ final class AutoCorrectionService {
                     maxWords: effectiveMaxWords,
                     customInstructions: currentInstructions,
                     screenContext: screenContextText,
+                    clipboardContext: clipboardContextText,
                     hasPendingQuestion: hasPendingQuestion,
                     appName: appName,
                     windowTitle: windowTitle,
@@ -1504,6 +1523,7 @@ final class AutoCorrectionService {
                     maxWords: effectiveMaxWords,
                     customInstructions: currentInstructions,
                     screenContext: screenContextText,
+                    clipboardContext: clipboardContextText,
                     hasPendingQuestion: hasPendingQuestion,
                     appName: appName,
                     windowTitle: windowTitle,
@@ -1931,9 +1951,18 @@ final class AutoCorrectionService {
                 CompletionStatsTracker.shared.recordAcceptedCompletion(insertedText: acceptance.replacement, typedPrefix: acceptance.expected)
 
                 // Record accepted writing sample for local style personalization
-                let targetBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unknown"
+                let targetApp = NSWorkspace.shared.frontmostApplication
+                let targetBundleID = targetApp?.bundleIdentifier ?? "unknown"
                 let windowInfo = self.accessibilityService.activeWindowContext()
                 let focusInfo = self.accessibilityService.focusedFieldRole()
+                var acceptedDomain: String?
+                if let app = targetApp, BrowserDomainExtractor.isBrowser(bundleID: app.bundleIdentifier) {
+                    acceptedDomain = BrowserDomainExtractor.shared.extractDomain(
+                        pid: app.processIdentifier,
+                        bundleID: targetBundleID,
+                        focusedElement: self.accessibilityService.focusedTextElement()
+                    )
+                }
                 let fullAcceptedText: String = {
                     if let ctx = currentCtx, !ctx.textBeforeCaret.isEmpty {
                         let line = ctx.textBeforeCaret.components(separatedBy: .newlines).last ?? ctx.textBeforeCaret
@@ -1944,6 +1973,7 @@ final class AutoCorrectionService {
                 UserTextHistoryStore.shared.recordAcceptedSample(
                     text: fullAcceptedText,
                     bundleID: targetBundleID,
+                    domain: acceptedDomain,
                     role: focusInfo?.role,
                     subrole: focusInfo?.subrole,
                     windowTitle: windowInfo.windowTitle,
