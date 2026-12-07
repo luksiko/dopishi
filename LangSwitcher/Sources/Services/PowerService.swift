@@ -5,6 +5,14 @@ import IOKit.ps
 // Monitors system power sources (AC power vs Battery power) using IOKit.ps.
 // Allows LangSwitcher to automatically pause AI inference to save battery.
 
+private final class WeakPowerServiceBox {
+    weak var service: PowerService?
+
+    init(_ service: PowerService) {
+        self.service = service
+    }
+}
+
 @MainActor
 final class PowerService: ObservableObject {
     
@@ -14,6 +22,7 @@ final class PowerService: ObservableObject {
     @Published private(set) var powerSourceDescription: String = "AC Power"
     
     private var runLoopSource: CFRunLoopSource?
+    private var callbackContext: UnsafeMutableRawPointer?
     private let powerSourceProvider: (() -> (isOnBattery: Bool, description: String))?
     
     init(powerSourceProvider: (() -> (isOnBattery: Bool, description: String))? = nil) {
@@ -25,6 +34,9 @@ final class PowerService: ObservableObject {
     deinit {
         if let source = runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        }
+        if let context = callbackContext {
+            Unmanaged<WeakPowerServiceBox>.fromOpaque(context).release()
         }
     }
     
@@ -54,26 +66,34 @@ final class PowerService: ObservableObject {
     
     private func startMonitoring() {
         guard powerSourceProvider == nil else { return }
-        
-        let context = UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
+        stopMonitoring()
+
+        let box = WeakPowerServiceBox(self)
+        let context = Unmanaged.passRetained(box).toOpaque()
         guard let source = IOPSNotificationCreateRunLoopSource({ context in
             guard let context = context else { return }
-            let unmanaged = Unmanaged<PowerService>.fromOpaque(context)
+            let box = Unmanaged<WeakPowerServiceBox>.fromOpaque(context).takeUnretainedValue()
             DispatchQueue.main.async {
-                unmanaged.takeUnretainedValue().updatePowerStatus()
+                box.service?.updatePowerStatus()
             }
         }, context)?.takeRetainedValue() else {
+            Unmanaged<WeakPowerServiceBox>.fromOpaque(context).release()
             return
         }
-        
+
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        self.callbackContext = context
         self.runLoopSource = source
     }
-    
+
     private func stopMonitoring() {
         if let source = runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
             runLoopSource = nil
+        }
+        if let context = callbackContext {
+            Unmanaged<WeakPowerServiceBox>.fromOpaque(context).release()
+            callbackContext = nil
         }
     }
 }

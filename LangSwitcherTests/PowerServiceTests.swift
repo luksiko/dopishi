@@ -40,4 +40,15 @@ final class PowerServiceTests: XCTestCase {
         settings.aiPredictiveEnabled = true
         settings.aiBatteryModeEnabled = true
     }
+
+    func testPowerServiceDeallocationDoesNotLeakOrCrash() async {
+        weak var weakService: PowerService?
+        do {
+            let service = PowerService()
+            weakService = service
+            XCTAssertFalse(service.powerSourceDescription.isEmpty)
+        }
+        XCTAssertNil(weakService, "PowerService should deallocate cleanly without retain cycle from IOPS callback")
+        try? await Task.sleep(nanoseconds: 20_000_000)
+    }
 }
