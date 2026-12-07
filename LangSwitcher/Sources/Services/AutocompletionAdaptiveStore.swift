@@ -19,8 +19,11 @@ final class AutocompletionAdaptiveStore: ObservableObject {
     // Limits to prevent unbounded dictionary growth in UserDefaults
     static let maxTrackedWords = 2000
     static let maxTrackedBigramHeads = 1000
+    static let maxFollowersPerBigramHead = 40
     
     private let defaults = UserDefaults.standard
+    private let saveQueue = DispatchQueue(label: "com.dopishi.adaptiveStoreSave", qos: .utility)
+    private var pendingSaveWorkItem: DispatchWorkItem?
     
     private enum Keys {
         static let wordFrequencies = "autocompletion_adaptive_word_freq"
@@ -97,8 +100,14 @@ final class AutocompletionAdaptiveStore: ObservableObject {
     }
 
     /// Records an entire sequence of words from a typed sentence with a single save pass.
-    func recordSentenceWords(_ words: [String]) {
-        var prevWord: String? = nil
+    func recordSentenceWords(_ words: [String], initialPreviousWord: String? = nil) {
+        var prevWord: String? = initialPreviousWord?
+            .trimmingCharacters(in: .punctuationCharacters)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if prevWord?.count ?? 0 < 2 {
+            prevWord = nil
+        }
         var changed = false
         for word in words {
             let clean = word.trimmingCharacters(in: .punctuationCharacters)
@@ -126,6 +135,11 @@ final class AutocompletionAdaptiveStore: ObservableObject {
             let targetCount = Self.maxTrackedWords * 3 / 4
             let sorted = wordFrequencies.sorted { $0.value > $1.value }
             wordFrequencies = Dictionary(uniqueKeysWithValues: sorted.prefix(targetCount).map { ($0.key, $0.value) })
+        }
+
+        for (head, followers) in bigramFrequencies where followers.count > Self.maxFollowersPerBigramHead {
+            let sortedFollowers = followers.sorted { $0.value > $1.value }
+            bigramFrequencies[head] = Dictionary(uniqueKeysWithValues: sortedFollowers.prefix(Self.maxFollowersPerBigramHead).map { ($0.key, $0.value) })
         }
         
         if bigramFrequencies.count > Self.maxTrackedBigramHeads {
@@ -204,6 +218,8 @@ final class AutocompletionAdaptiveStore: ObservableObject {
     // MARK: - Reset
     
     func clearAll() {
+        pendingSaveWorkItem?.cancel()
+        pendingSaveWorkItem = nil
         wordFrequencies.removeAll()
         bigramFrequencies.removeAll()
         defaults.removeObject(forKey: Keys.wordFrequencies)
@@ -222,7 +238,18 @@ final class AutocompletionAdaptiveStore: ObservableObject {
     }
     
     private func saveData() {
-        defaults.set(wordFrequencies, forKey: Keys.wordFrequencies)
-        defaults.set(bigramFrequencies, forKey: Keys.bigrams)
+        pendingSaveWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let freqSnapshot = self.wordFrequencies
+            let bigramSnapshot = self.bigramFrequencies
+            let defaults = self.defaults
+            self.saveQueue.async {
+                defaults.set(freqSnapshot, forKey: Keys.wordFrequencies)
+                defaults.set(bigramSnapshot, forKey: Keys.bigrams)
+            }
+        }
+        pendingSaveWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: item)
     }
 }

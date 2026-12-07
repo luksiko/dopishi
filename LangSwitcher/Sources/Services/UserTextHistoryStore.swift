@@ -186,7 +186,18 @@ final class UserTextHistoryStore: ObservableObject {
             }
             if sanitized.hasPrefix(latest.text) && sanitized != latest.text {
                 updateSnippet(id: latest.id, newText: sanitized, wordCount: words.count)
-                feedAdaptiveStore(words: words)
+                let oldWords = latest.text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
+                if words.count > oldWords.count && Array(words.prefix(oldWords.count)) == oldWords {
+                    feedAdaptiveStore(
+                        words: Array(words.dropFirst(oldWords.count)),
+                        initialPreviousWord: oldWords.last
+                    )
+                } else if words.count == oldWords.count, let lastWord = words.last, lastWord != oldWords.last {
+                    feedAdaptiveStore(
+                        words: [lastWord],
+                        initialPreviousWord: oldWords.dropLast().last
+                    )
+                }
                 return
             }
         }
@@ -196,8 +207,8 @@ final class UserTextHistoryStore: ObservableObject {
         pruneIfNeeded()
     }
     
-    private func feedAdaptiveStore(words: [String]) {
-        AutocompletionAdaptiveStore.shared.recordSentenceWords(words)
+    private func feedAdaptiveStore(words: [String], initialPreviousWord: String? = nil) {
+        AutocompletionAdaptiveStore.shared.recordSentenceWords(words, initialPreviousWord: initialPreviousWord)
     }
     
     private func insertSnippet(text: String, bundleID: String, wordCount: Int, language: String) {

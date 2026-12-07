@@ -114,4 +114,27 @@ final class DictionaryDownloadManagerTests: XCTestCase {
         XCTAssertTrue(candidates.contains("саломатӣ") || candidates.contains("саломнома"))
         XCTAssertFalse(candidates.contains("субҳ"))
     }
+
+    func testOrphanAffixFileWithoutDicIsNotReportedAsInstalled() throws {
+        let manager = DictionaryDownloadManager.shared
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let affURL = tempDir.appendingPathComponent("tg_TG.aff")
+        try "SET UTF-8\n".write(to: affURL, atomically: true, encoding: .utf8)
+
+        XCTAssertTrue(manager.findInstalledFiles(for: "tg", in: tempDir).isEmpty)
+
+        let dicURL = tempDir.appendingPathComponent("tg_TG.dic")
+        try "1\nсалом\n".write(to: dicURL, atomically: true, encoding: .utf8)
+
+        XCTAssertEqual(manager.findInstalledFiles(for: "tg", in: tempDir).count, 2)
+    }
+
+    func testDownloadedDictionaryDataValidationRejectsHTMLAndEmpty() {
+        XCTAssertFalse(DictionaryDownloadManager.isValidDownloadedDictionaryData(Data()))
+        XCTAssertFalse(DictionaryDownloadManager.isValidDownloadedDictionaryData(Data("<!DOCTYPE html><html>404</html>".utf8)))
+        XCTAssertTrue(DictionaryDownloadManager.isValidDownloadedDictionaryData(Data("1\nсалом\n".utf8)))
+    }
 }

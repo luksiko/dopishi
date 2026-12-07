@@ -70,4 +70,13 @@ final class AutocompletionAdaptiveStoreTests: XCTestCase {
         XCTAssertLessThanOrEqual(store.wordFrequencies.count, AutocompletionAdaptiveStore.maxTrackedWords)
         XCTAssertLessThanOrEqual(store.bigramFrequencies.count, AutocompletionAdaptiveStore.maxTrackedBigramHeads)
     }
+
+    func testPruneCapsInnerBigramFollowersPerHead() {
+        for i in 0..<80 {
+            store.recordWordUsage(word: "next\(i)", after: "headword")
+        }
+        store.pruneIfNeeded()
+        let followers = store.bigramFrequencies["headword"] ?? [:]
+        XCTAssertLessThanOrEqual(followers.count, AutocompletionAdaptiveStore.maxFollowersPerBigramHead)
+    }
 }

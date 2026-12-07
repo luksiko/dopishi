@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import Sparkle
 
 /// Manages application updates via Sparkle 2 framework.
@@ -22,6 +23,7 @@ final class UpdateManager: NSObject, ObservableObject, SPUUpdaterDelegate {
     }
 
     private(set) var updaterController: SPUStandardUpdaterController?
+    private var cancellables = Set<AnyCancellable>()
 
     override init() {
         super.init()
@@ -44,6 +46,13 @@ final class UpdateManager: NSObject, ObservableObject, SPUUpdaterDelegate {
         self.canCheckForUpdates = controller.updater.canCheckForUpdates
         self.automaticallyChecksForUpdates = controller.updater.automaticallyChecksForUpdates
         self.automaticallyDownloadsUpdates = controller.updater.automaticallyDownloadsUpdates
+
+        controller.updater.publisher(for: \.canCheckForUpdates)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] canCheck in
+                self?.canCheckForUpdates = canCheck
+            }
+            .store(in: &cancellables)
     }
 
     /// Refreshes current updater settings from Sparkle

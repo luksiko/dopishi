@@ -411,6 +411,7 @@ struct GeneralSettingsTab: View {
                 Button(l10n.t("general.checkNow")) {
                     updateManager.checkForUpdates()
                 }
+                .disabled(!updateManager.canCheckForUpdates)
             }
         }
         .formStyle(.grouped)
@@ -1203,6 +1204,7 @@ struct AboutSettingsTab: View {
                 Button(l10n.t("general.checkNow")) {
                     updateManager.checkForUpdates()
                 }
+                .disabled(!updateManager.canCheckForUpdates)
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .padding(.top, 4)

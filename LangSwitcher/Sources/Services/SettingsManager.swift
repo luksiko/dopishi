@@ -160,10 +160,14 @@ final class SettingsManager: ObservableObject {
         }
     }
     
+    private var isSyncingLaunchAtLogin = false
+
     @Published var launchAtLogin: Bool {
         didSet {
             defaults.set(launchAtLogin, forKey: Keys.launchAtLogin)
-            LaunchAtLoginHelper.setLaunchAtLogin(launchAtLogin)
+            if !isSyncingLaunchAtLogin {
+                LaunchAtLoginHelper.setLaunchAtLogin(launchAtLogin)
+            }
         }
     }
     
@@ -194,7 +198,12 @@ final class SettingsManager: ObservableObject {
     
     /// Max number of log entries to keep. 0 = unlimited. Default: 100.
     @Published var logMaxEntries: Int {
-        didSet { defaults.set(logMaxEntries, forKey: Keys.logMaxEntries) }
+        didSet {
+            defaults.set(logMaxEntries, forKey: Keys.logMaxEntries)
+            if logMaxEntries > 0 {
+                ConversionLogStore.shared.trimToMaxEntries(logMaxEntries)
+            }
+        }
     }
     
     /// Whether auto-correction on word boundary (space/enter/punctuation) is enabled.
@@ -520,11 +529,7 @@ final class SettingsManager: ObservableObject {
 
     var isTemporarilyPaused: Bool {
         guard let until = temporaryPauseUntil else { return false }
-        if Date() >= until {
-            temporaryPauseUntil = nil
-            return false
-        }
-        return true
+        return Date() < until
     }
 
     func pauseTemporarily(minutes: Int) {
@@ -905,7 +910,14 @@ final class SettingsManager: ObservableObject {
         self.hotkeyModifiers = savedMods ?? NSEvent.ModifierFlags.option.rawValue
         
         let savedLaunchAtLogin = defaults.bool(forKey: Keys.launchAtLogin)
-        self.launchAtLogin = LaunchAtLoginHelper.isEnabled || savedLaunchAtLogin
+        let loginStatus = LaunchAtLoginHelper.status
+        if loginStatus == .enabled {
+            self.launchAtLogin = true
+        } else if loginStatus == .notRegistered {
+            self.launchAtLogin = false
+        } else {
+            self.launchAtLogin = savedLaunchAtLogin
+        }
         self.showNotifications = defaults.object(forKey: Keys.showNotifications) as? Bool ?? true
         self.playSounds = defaults.object(forKey: Keys.playSounds) as? Bool ?? true
         let savedSmartMode = defaults.object(forKey: Keys.smartConversionMode) as? Int
@@ -1184,8 +1196,13 @@ final class SettingsManager: ObservableObject {
     }
     
     func refreshLaunchAtLoginStatus() {
-        if LaunchAtLoginHelper.isEnabled && !launchAtLogin {
-            launchAtLogin = true
+        let status = LaunchAtLoginHelper.status
+        guard status != .notFound && status != .requiresApproval else { return }
+        let systemEnabled = (status == .enabled)
+        if launchAtLogin != systemEnabled {
+            isSyncingLaunchAtLogin = true
+            launchAtLogin = systemEnabled
+            isSyncingLaunchAtLogin = false
         }
     }
     

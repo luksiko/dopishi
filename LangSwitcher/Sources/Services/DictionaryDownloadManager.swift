@@ -263,18 +263,32 @@ final class DictionaryDownloadManager: ObservableObject {
     }
 
     /// Look for .dic/.aff files matching this language code in ~/Library/Spelling/
-    func findInstalledFiles(for code: String) -> [String] {
-        let dir = Self.spellingDirectoryURL
+    /// Requires at least one .dic file so an orphaned .aff from a partial download never reports `.installed`.
+    func findInstalledFiles(for code: String, in dir: URL = DictionaryDownloadManager.spellingDirectoryURL) -> [String] {
         guard let contents = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else {
             return []
         }
 
-        return contents.filter { file in
+        let matches = contents.filter { file in
             let lower = file.lowercased()
             guard lower.hasSuffix(".dic") || lower.hasSuffix(".aff") else { return false }
             let base = file.components(separatedBy: ".").first?.lowercased() ?? ""
             return base == code || base.hasPrefix("\(code)_") || base.hasPrefix("\(code)-")
         }
+        guard matches.contains(where: { $0.lowercased().hasSuffix(".dic") }) else {
+            return []
+        }
+        return matches
+    }
+
+    nonisolated static func isValidDownloadedDictionaryData(_ data: Data) -> Bool {
+        let maxBytes = 50 * 1024 * 1024
+        guard !data.isEmpty, data.count <= maxBytes else { return false }
+        let prefix = String(decoding: data.prefix(256), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if prefix.hasPrefix("<!doctype html") || prefix.hasPrefix("<html") {
+            return false
+        }
+        return true
     }
 
     /// Download dictionary files asynchronously and install into ~/Library/Spelling/
@@ -286,23 +300,30 @@ final class DictionaryDownloadManager: ObservableObject {
             let spellingDir = Self.spellingDirectoryURL
             try FileManager.default.createDirectory(at: spellingDir, withIntermediateDirectories: true)
 
-            // Download .aff file
+            // Download both .aff and .dic before writing either to disk
             downloadStates[code] = .downloading(progress: 0.25)
             let (affData, affResp) = try await URLSession.shared.data(from: dict.affURL)
-            guard (affResp as? HTTPURLResponse)?.statusCode == 200 else {
+            guard (affResp as? HTTPURLResponse)?.statusCode == 200,
+                  Self.isValidDownloadedDictionaryData(affData) else {
                 throw NSError(domain: "DictionaryDownloadManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to download affix file"])
             }
-            let affTarget = spellingDir.appendingPathComponent(dict.affFileName)
-            try affData.write(to: affTarget, options: .atomic)
 
-            // Download .dic file
             downloadStates[code] = .downloading(progress: 0.6)
             let (dicData, dicResp) = try await URLSession.shared.data(from: dict.dicURL)
-            guard (dicResp as? HTTPURLResponse)?.statusCode == 200 else {
+            guard (dicResp as? HTTPURLResponse)?.statusCode == 200,
+                  Self.isValidDownloadedDictionaryData(dicData) else {
                 throw NSError(domain: "DictionaryDownloadManager", code: 2, userInfo: [NSLocalizedDescriptionKey: "Failed to download dictionary file"])
             }
+
+            let affTarget = spellingDir.appendingPathComponent(dict.affFileName)
             let dicTarget = spellingDir.appendingPathComponent(dict.dicFileName)
-            try dicData.write(to: dicTarget, options: .atomic)
+            try affData.write(to: affTarget, options: .atomic)
+            do {
+                try dicData.write(to: dicTarget, options: .atomic)
+            } catch {
+                try? FileManager.default.removeItem(at: affTarget)
+                throw error
+            }
 
             // Special compatibility alias for Tajik: write both tg_TG and tg_TJ
             if code == "tg" {
@@ -312,8 +333,10 @@ final class DictionaryDownloadManager: ObservableObject {
                 try? dicData.write(to: tjDic, options: .atomic)
             }
 
-            // Immediately load into CustomDictionaryStore
-            CustomDictionaryStore.shared.loadDictionary(at: dicTarget, forLanguage: code)
+            // Load multi-MB .dic off @MainActor so UI never stalls
+            await Task.detached(priority: .userInitiated) {
+                CustomDictionaryStore.shared.loadDictionary(at: dicTarget, forLanguage: code)
+            }.value
 
             downloadStates[code] = .completed
             refreshCounter += 1
