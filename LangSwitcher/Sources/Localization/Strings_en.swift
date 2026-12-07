@@ -254,7 +254,8 @@ enum Strings_en {
         // ── About Window ────────────────────────────────────────────
         "about.windowTitle":             "About Dopishi",
         "about.appName":                 "Dopishi",
-        "about.version":                 "Version 1.5.2",
+        "about.version":                 "Version 1.5.17",
+        "about.versionFormat":           "Version %@",
         "about.tagline":                 "On-device AI writing assistant, real-time typo & layout auto-corrector, and instant keyboard switcher for macOS",
         "about.howToUse":                "Key capabilities:",
         "about.step1":                   "On-device Metal AI completions & smart replies (Tab to accept)",
@@ -706,6 +707,29 @@ Also check: Privacy & Security → Input Monitoring — Dopishi may need to be l
         // ── About Tab ───────────────────────────────────────────────
         "about.tab.title":                       "About Dopishi",
         "about.tab.description":                 "Lightweight, privacy-first keyboard layout switcher and intelligent typing assistant for macOS.",
+
+        // ── AI Status & Localized Units / Personas ──────────────────
+        "ai.status.starting":                    "Starting AI engine…",
+        "ai.status.running":                     "Running (%@)",
+        "ai.status.stopped":                     "Stopped",
+        "ai.engine.start":                       "Start",
+        "ai.engine.restart":                     "Restart",
+        "ai.predictive.wordsPro":                "%d (PRO)",
+        "ai.benchmark.tps":                      "t/s",
+        "common.mb":                             "MB",
+        "ai.ramGuide.badge.8gb":                 "8 GB",
+        "ai.ramGuide.badge.16gb":                "16 GB",
+        "ai.ramGuide.badge.24gb":                "24+ GB",
+        "ai.persona.engineering.name":           "Software Engineering",
+        "ai.persona.engineering.desc":           "Style: Software Engineering. Prefer technical precision, code identifiers, Markdown syntax, Git conventions, and concise expressions without filler.",
+        "ai.persona.executive.name":             "Executive & Business",
+        "ai.persona.executive.desc":             "Style: Executive & Business. Formulate politely, diplomatically, and structured, maintaining a professional corporate tone.",
+        "ai.persona.casual.name":                "Casual & Friendly",
+        "ai.persona.casual.desc":                "Style: Casual & Friendly. Write naturally, conversationally, and warmly.",
+        "ai.persona.legal.name":                 "Legal & Contracts",
+        "ai.persona.legal.desc":                 "Style: Legal & Contracts. Use strict contractual terminology, precise legal phrasing, and eliminate ambiguities.",
+        "ai.persona.marketing.name":             "Marketing & Creative",
+        "ai.persona.marketing.desc":             "Style: Marketing & Creative. Write engagingly, expressively, highlighting benefits and emotional resonance.",
     ]
 
     @MainActor static func register() {

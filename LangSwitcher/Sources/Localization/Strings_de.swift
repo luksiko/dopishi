@@ -254,7 +254,8 @@ enum Strings_de {
         // ── About Window ────────────────────────────────────────────
         "about.windowTitle": "Über Dopishi",
         "about.appName": "Dopishi",
-        "about.version": "Version 1.5.2",
+        "about.version": "Version 1.5.17",
+        "about.versionFormat": "Version %@",
         "about.tagline": "Lokaler KI-Schreibassistent, Echtzeit-Autokorrektur für Tippfehler und Belegungen sowie sofortiger Tastatur-Umschalter für macOS",
         "about.howToUse": "Hauptfunktionen:",
         "about.step1": "Lokale Metal-KI-Vervollständigungen & intelligente Antworten (Tab zum Einfügen)",
@@ -706,6 +707,29 @@ Prüfen Sie auch: Datenschutz & Sicherheit → Eingabeüberwachung — Dopishi m
         // ── About Tab ───────────────────────────────────────────────
         "about.tab.title": "Über Dopishi",
         "about.tab.description": "Schlanker, datenschutzorientierter Tastaturbelegungs-Umschalter und intelligenter Schreibassistent für macOS.",
+
+        // ── AI Status & Localized Units / Personas ──────────────────
+        "ai.status.starting": "AI-Engine wird gestartet…",
+        "ai.status.running": "Aktiv (%@)",
+        "ai.status.stopped": "Gestoppt",
+        "ai.engine.start": "Starten",
+        "ai.engine.restart": "Neu starten",
+        "ai.predictive.wordsPro": "%d (PRO)",
+        "ai.benchmark.tps": "t/s",
+        "common.mb": "MB",
+        "ai.ramGuide.badge.8gb": "8 GB",
+        "ai.ramGuide.badge.16gb": "16 GB",
+        "ai.ramGuide.badge.24gb": "24+ GB",
+        "ai.persona.engineering.name": "Softwareentwicklung",
+        "ai.persona.engineering.desc": "Stil: Softwareentwicklung. Bevorzuge technische Präzision, Code-Bezeichner, Markdown-Syntax, Git-Konventionen und knappe Formulierungen.",
+        "ai.persona.executive.name": "Geschäftskorrespondenz",
+        "ai.persona.executive.desc": "Stil: Geschäftskorrespondenz. Formuliere höflich, diplomatisch und strukturiert in einem professionellen Ton.",
+        "ai.persona.casual.name": "Locker & freundlich",
+        "ai.persona.casual.desc": "Stil: Locker & freundlich. Schreibe natürlich, umgangssprachlich und herzlich.",
+        "ai.persona.legal.name": "Recht & Verträge",
+        "ai.persona.legal.desc": "Stil: Recht & Verträge. Verwende präzise Vertragsterminologie und vermeide Mehrdeutigkeiten.",
+        "ai.persona.marketing.name": "Marketing & Kreativ",
+        "ai.persona.marketing.desc": "Stil: Marketing & Kreativ. Schreibe ansprechend, ausdrucksstark und nutzenorientiert.",
     ]
 
     @MainActor static func register() {

@@ -14,7 +14,7 @@ struct AboutView: View {
                 .font(.title)
                 .bold()
             
-            Text(l10n.t("about.version"))
+            Text(String(format: l10n.t("about.versionFormat"), Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.17"))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             

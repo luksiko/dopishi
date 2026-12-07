@@ -253,7 +253,8 @@ enum Strings_uk {
         // ── Вікно «Про програму» ────────────────────────────────────
         "about.windowTitle":             "Про програму Dopishi",
         "about.appName":                 "Dopishi",
-        "about.version":                 "Версія 1.5.2",
+        "about.version":                 "Версія 1.5.17",
+        "about.versionFormat":           "Версія %@",
         "about.tagline":                 "Локальний ШІ-помічник набору тексту, автокоректор одруків та розкладки й швидкий перемикач мови для macOS",
         "about.howToUse":                "Основні можливості:",
         "about.step1":                   "Локальне ШІ-автодоповнення на Metal та розумні відповіді (Tab)",
@@ -705,6 +706,29 @@ Dopishi потребує дозволу на Доступність для зч�
         // ── Вкладка «Про програму» ──────────────────────────────────
         "about.tab.title":                       "Про програму Dopishi",
         "about.tab.description":                 "Швидкий, приватний перемикач розкладок та розумний помічник набору тексту для macOS.",
+
+        // ── AI Status & Localized Units / Personas ──────────────────
+        "ai.status.starting":                    "Запуск AI-рушія…",
+        "ai.status.running":                     "Працює (%@)",
+        "ai.status.stopped":                     "Зупинено",
+        "ai.engine.start":                       "Запустити",
+        "ai.engine.restart":                     "Перезапустити",
+        "ai.predictive.wordsPro":                "%d (PRO)",
+        "ai.benchmark.tps":                      "ток/с",
+        "common.mb":                             "МБ",
+        "ai.ramGuide.badge.8gb":                 "8 ГБ",
+        "ai.ramGuide.badge.16gb":                "16 ГБ",
+        "ai.ramGuide.badge.24gb":                "24+ ГБ",
+        "ai.persona.engineering.name":           "Розробка ПЗ",
+        "ai.persona.engineering.desc":           "Стиль: Розробка ПЗ. Надавай перевагу точним технічним термінам, іменам функцій, Markdown, Git-комітам і лаконічним фразам без зайвої води.",
+        "ai.persona.executive.name":             "Ділове листування",
+        "ai.persona.executive.desc":             "Стиль: Ділове листування. Формулюй ввічливо, дипломатично, структуровано, без фамільярності.",
+        "ai.persona.casual.name":                "Дружній чат",
+        "ai.persona.casual.desc":                "Стиль: Дружній чат. Пиши природно, невимушено та живо, використовуючи розмовні фрази.",
+        "ai.persona.legal.name":                 "Юридичний",
+        "ai.persona.legal.desc":                 "Стиль: Юридичний. Використовуй суворі формулювання договорів, юридичні терміни, уникай двозначності.",
+        "ai.persona.marketing.name":             "Маркетинг і копірайтинг",
+        "ai.persona.marketing.desc":             "Стиль: Маркетинг і копірайтинг. Пиши захопливо, виразно, підкреслюючи переваги та емоційний відгук.",
     ]
 
     @MainActor static func register() {

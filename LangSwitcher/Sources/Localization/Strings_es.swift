@@ -269,7 +269,8 @@ enum Strings_es {
         // ── About Window ────────────────────────────────────────────
         "about.windowTitle":              "Acerca de Dopishi",
         "about.appName":                  "Dopishi",
-        "about.version":                  "Versión 1.5.2",
+        "about.version":                  "Versión 1.5.17",
+        "about.versionFormat":            "Versión %@",
         "about.tagline":                  "Asistente de escritura con IA en el dispositivo, autocorrector de erratas y disposición en tiempo real, y cambiador instantáneo de teclado para macOS",
         "about.howToUse":                 "Funcionalidades clave:",
         "about.step1":                    "Sugerencias con IA en el dispositivo mediante Metal y respuestas inteligentes (Tab para aceptar)",
@@ -741,6 +742,29 @@ Comprueba también: Privacidad y seguridad → Monitorización de entrada: Dopis
         // ── About Tab ───────────────────────────────────────────────
         "about.tab.title":                "Acerca de Dopishi",
         "about.tab.description":          "Cambiador de disposición del teclado ligero, centrado en la privacidad y asistente de escritura inteligente para macOS.",
+
+        // ── AI Status & Localized Units / Personas ──────────────────
+        "ai.status.starting":             "Iniciando motor IA…",
+        "ai.status.running":              "Activo (%@)",
+        "ai.status.stopped":              "Detenido",
+        "ai.engine.start":                "Iniciar",
+        "ai.engine.restart":              "Reiniciar",
+        "ai.predictive.wordsPro":         "%d (PRO)",
+        "ai.benchmark.tps":               "t/s",
+        "common.mb":                      "MB",
+        "ai.ramGuide.badge.8gb":          "8 GB",
+        "ai.ramGuide.badge.16gb":         "16 GB",
+        "ai.ramGuide.badge.24gb":         "24+ GB",
+        "ai.persona.engineering.name":    "Ingeniería de software",
+        "ai.persona.engineering.desc":    "Estilo: Ingeniería de software. Prefiere precisión técnica, identificadores de código, Markdown, convenciones de Git y expresiones concisas.",
+        "ai.persona.executive.name":      "Ejecutivo y negocios",
+        "ai.persona.executive.desc":      "Estilo: Ejecutivo y negocios. Redacta con cortesía, diplomacia y estructura manteniendo un tono corporativo profesional.",
+        "ai.persona.casual.name":         "Informal y cercano",
+        "ai.persona.casual.desc":         "Estilo: Informal y cercano. Escribe de manera natural, conversacional y cordial.",
+        "ai.persona.legal.name":          "Legal y contratos",
+        "ai.persona.legal.desc":          "Estilo: Legal y contratos. Usa terminología contractual estricta, redacción jurídica precisa y evita ambigüedades.",
+        "ai.persona.marketing.name":      "Marketing y creativo",
+        "ai.persona.marketing.desc":      "Estilo: Marketing y creativo. Escribe de forma atractiva y expresiva destacando beneficios y conexión emocional.",
     ]
 
     @MainActor static func register() {

@@ -418,7 +418,7 @@ private struct LayoutRowView: View {
     @EnvironmentObject var l10n: LocalizationManager
 
     // Observe DictionaryDownloadManager for download progress
-    @StateObject private var downloadManager = DictionaryDownloadManager.shared
+    @ObservedObject private var downloadManager = DictionaryDownloadManager.shared
 
     var body: some View {
         HStack(spacing: 10) {
@@ -442,7 +442,7 @@ private struct LayoutRowView: View {
     @ViewBuilder
     private var statusBadge: some View {
         let status = DictionaryDownloadManager.shared.status(for: layout.languageCode)
-        let downloadState = downloadManager.downloadStates[layout.languageCode]
+        let downloadState = downloadManager.downloadStates[layout.languageCode.lowercased()]
 
         switch status {
         case .systemProvided:
@@ -499,7 +499,7 @@ private struct LayoutRowView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "arrow.down.circle")
-                Text("\(l10n.t("onboarding.step2.download")) (~\(String(format: "%.1f", dict.approximateSizeMB)) MB)")
+                Text("\(l10n.t("onboarding.step2.download")) (~\(String(format: "%.1f", dict.approximateSizeMB)) \(l10n.t("common.mb")))")
             }
             .font(.caption)
         }

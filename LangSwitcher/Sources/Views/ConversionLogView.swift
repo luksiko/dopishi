@@ -4,6 +4,7 @@ import SwiftUI
 
 struct ConversionLogView: View {
     @ObservedObject var logStore: ConversionLogStore
+    @ObservedObject private var completionStats = CompletionStatsTracker.shared
     @EnvironmentObject var settingsManager: SettingsManager
     @EnvironmentObject var l10n: LocalizationManager
     @State private var showClearConfirmation = false
@@ -43,7 +44,7 @@ struct ConversionLogView: View {
                 )
                 statCard(
                     title: l10n.t("stats.aiGenerated"),
-                    value: "\(UserTextHistoryStore.shared.totalSnippetCount)",
+                    value: "\(completionStats.totalCompletions)",
                     icon: "sparkles",
                     color: .green
                 )

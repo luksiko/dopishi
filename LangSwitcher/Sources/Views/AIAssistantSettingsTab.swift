@@ -7,11 +7,11 @@ struct AIAssistantSettingsTab: View {
     @EnvironmentObject var settingsManager: SettingsManager
     @EnvironmentObject var l10n: LocalizationManager
 
-    @StateObject private var modelManager = AIModelManager.shared
-    @StateObject private var powerService = PowerService.shared
-    @StateObject private var inferenceEngine = AIInferenceEngine.shared
-    @StateObject private var profiler = AIModelProfiler.shared
-    @StateObject private var textHistoryStore = UserTextHistoryStore.shared
+    @ObservedObject private var modelManager = AIModelManager.shared
+    @ObservedObject private var powerService = PowerService.shared
+    @ObservedObject private var inferenceEngine = AIInferenceEngine.shared
+    @ObservedObject private var profiler = AIModelProfiler.shared
+    @ObservedObject private var textHistoryStore = UserTextHistoryStore.shared
     @ObservedObject private var attentionCenter = AttentionCenter.shared
     @ObservedObject private var batteryManager = BatteryPowerManager.shared
     @ObservedObject private var loraManager = LoRAAdapterManager.shared
@@ -286,7 +286,7 @@ struct AIAssistantSettingsTab: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Picker(l10n.t("ai.persona.title"), selection: $loraManager.activeAdapterId) {
                             ForEach(loraManager.allAdapters) { adapter in
-                                Label(adapter.name, systemImage: adapter.icon)
+                                Label(localizedPersonaName(for: adapter), systemImage: adapter.icon)
                                     .tag(adapter.id)
                             }
                         }
@@ -296,7 +296,7 @@ struct AIAssistantSettingsTab: View {
                             HStack {
                                 Image(systemName: active.icon)
                                     .foregroundStyle(Color.accentColor)
-                                Text(l10n.currentLanguage == "ru" ? active.systemPromptRu : active.systemPromptEn)
+                                Text(localizedPersonaDesc(for: active))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -359,17 +359,17 @@ struct AIAssistantSettingsTab: View {
                             }
                         }
                     )) {
-                        Section(header: Text("8 GB RAM")) {
+                        Section(header: Text(l10n.t("ai.model.tier.8gb"))) {
                             ForEach(RecommendedAIModel.allModels.filter { $0.ramTier == "8 GB" }) { model in
                                 Text(pickerTitle(for: model)).tag(model.id)
                             }
                         }
-                        Section(header: Text("8–16 GB RAM")) {
+                        Section(header: Text(l10n.t("ai.model.tier.8_16gb"))) {
                             ForEach(RecommendedAIModel.allModels.filter { $0.ramTier == "8–16 GB" || $0.ramTier == "16 GB" }) { model in
                                 Text(pickerTitle(for: model)).tag(model.id)
                             }
                         }
-                        Section(header: Text("16–24+ GB RAM")) {
+                        Section(header: Text(l10n.t("ai.model.tier.24gb"))) {
                             ForEach(RecommendedAIModel.allModels.filter { $0.ramTier.contains("24") }) { model in
                                 Text(pickerTitle(for: model)).tag(model.id)
                             }
@@ -405,8 +405,8 @@ struct AIAssistantSettingsTab: View {
                         Text(String(format: l10n.t("ai.predictive.words"), 2)).tag(2)
                         Text(String(format: l10n.t("ai.predictive.words"), 3)).tag(3)
                         Text(String(format: l10n.t("ai.predictive.words"), 4)).tag(4)
-                        Text("8 (PRO)").tag(8)
-                        Text("15 (PRO)").tag(15)
+                        Text(String(format: l10n.t("ai.predictive.wordsPro"), 8)).tag(8)
+                        Text(String(format: l10n.t("ai.predictive.wordsPro"), 15)).tag(15)
                     }
                     .pickerStyle(.segmented)
                     .padding(.top, 4)
@@ -571,19 +571,19 @@ struct AIAssistantSettingsTab: View {
                             HStack(spacing: 12) {
                                 statCard(
                                     title: l10n.t("ai.benchmark.ttft"),
-                                    value: String(format: "%.0f ms", report.averageTTFTMs),
+                                    value: String(format: "%.0f %@", report.averageTTFTMs, l10n.t("common.ms")),
                                     icon: "bolt.fill",
                                     color: .orange
                                 )
                                 statCard(
                                     title: l10n.t("ai.benchmark.latency"),
-                                    value: String(format: "%.0f ms", report.averageLatencyMs),
+                                    value: String(format: "%.0f %@", report.averageLatencyMs, l10n.t("common.ms")),
                                     icon: "clock.arrow.circlepath",
                                     color: .blue
                                 )
                                 statCard(
                                     title: l10n.t("ai.benchmark.speed"),
-                                    value: String(format: "%.1f t/s", report.averageTokensPerSecond),
+                                    value: String(format: "%.1f %@", report.averageTokensPerSecond, l10n.t("ai.benchmark.tps")),
                                     icon: "speedometer",
                                     color: .green
                                 )
@@ -602,7 +602,7 @@ struct AIAssistantSettingsTab: View {
                                                 .font(.caption2)
                                                 .foregroundStyle(.secondary)
                                             Spacer()
-                                            Text(String(format: "%.0f ms", sample.ttftMs))
+                                            Text(String(format: "%.0f %@", sample.ttftMs, l10n.t("common.ms")))
                                                 .font(.caption2)
                                                 .monospacedDigit()
                                                 .foregroundStyle(.secondary)
@@ -738,6 +738,7 @@ struct AIAssistantSettingsTab: View {
         ) {
             Button(l10n.t("ai.personalization.clear"), role: .destructive) {
                 textHistoryStore.clearHistory()
+                AutocompletionAdaptiveStore.shared.clearAll()
             }
             Button(l10n.t("common.cancel"), role: .cancel) {}
         }
@@ -944,17 +945,17 @@ struct AIAssistantSettingsTab: View {
 
             VStack(alignment: .leading, spacing: 5) {
                 ramGuideRow(
-                    tierBadge: "8 GB",
+                    tierBadge: l10n.t("ai.ramGuide.badge.8gb"),
                     badgeColor: .green,
                     text: l10n.t("ai.ramGuide.8gb")
                 )
                 ramGuideRow(
-                    tierBadge: "16 GB",
+                    tierBadge: l10n.t("ai.ramGuide.badge.16gb"),
                     badgeColor: .blue,
                     text: l10n.t("ai.ramGuide.16gb")
                 )
                 ramGuideRow(
-                    tierBadge: "24+ GB",
+                    tierBadge: l10n.t("ai.ramGuide.badge.24gb"),
                     badgeColor: .purple,
                     text: l10n.t("ai.ramGuide.24gb")
                 )
@@ -963,6 +964,21 @@ struct AIAssistantSettingsTab: View {
         .padding(10)
         .background(Color(NSColor.controlBackgroundColor).opacity(0.4))
         .cornerRadius(8)
+    }
+
+    private func localizedPersonaName(for adapter: LoRAAdapterDescriptor) -> String {
+        let key = "ai.persona.\(adapter.id).name"
+        let localized = l10n.t(key)
+        return localized == key ? adapter.name : localized
+    }
+
+    private func localizedPersonaDesc(for adapter: LoRAAdapterDescriptor) -> String {
+        let key = "ai.persona.\(adapter.id).desc"
+        let localized = l10n.t(key)
+        if localized != key {
+            return localized
+        }
+        return l10n.currentLanguage == "ru" ? adapter.systemPromptRu : adapter.systemPromptEn
     }
 
     @ViewBuilder

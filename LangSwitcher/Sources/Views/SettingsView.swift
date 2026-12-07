@@ -387,15 +387,6 @@ struct GeneralSettingsTab: View {
                 }
                 Toggle(l10n.t("general.playSound"), isOn: $settingsManager.playSounds)
                 Toggle(l10n.t("general.showNotifications"), isOn: $settingsManager.showNotifications)
-
-                HStack {
-                    Toggle(l10n.t("general.iCloudSync"), isOn: $settingsManager.iCloudSyncEnabled)
-                    Spacer()
-                    ProBadge()
-                }
-                Text(l10n.t("general.iCloudSyncDesc"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             // ── 5. Updates ──────────────────────────────────────────
@@ -464,17 +455,6 @@ struct ShortcutsSettingsTab: View {
                 }
 
                 Text(l10n.t("layoutSwitchKey.hint"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                HStack {
-                    Toggle(l10n.t("layout.multiLanguageAutoDetect"), isOn: $settingsManager.proMultiLanguageAutoDetect)
-                    Spacer()
-                    ProBadge()
-                }
-                .padding(.top, 4)
-
-                Text(l10n.t("layout.multiLanguageAutoDetectDesc"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -746,27 +726,27 @@ struct AutoCorrectionSettingsTab: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+            }
 
-                // ── 4. Thought Recovery Buffer ──────────────────────
-                Section(l10n.t("general.thoughtRecovery")) {
-                    Toggle(l10n.t("general.thoughtRecoveryEnabled"), isOn: $settingsManager.thoughtRecoveryEnabled)
+            // ── 4. Thought Recovery Buffer (always accessible, works via hotkey even without real-time auto-correction) ──
+            Section(l10n.t("general.thoughtRecovery")) {
+                Toggle(l10n.t("general.thoughtRecoveryEnabled"), isOn: $settingsManager.thoughtRecoveryEnabled)
 
-                    Toggle(l10n.t("general.thoughtRecoveryPreview"), isOn: $settingsManager.thoughtRecoveryPreview)
-                        .disabled(!settingsManager.thoughtRecoveryEnabled)
+                Toggle(l10n.t("general.thoughtRecoveryPreview"), isOn: $settingsManager.thoughtRecoveryPreview)
+                    .disabled(!settingsManager.thoughtRecoveryEnabled)
 
-                    Text(l10n.t("general.thoughtRecoveryHint"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                Text(l10n.t("general.thoughtRecoveryHint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
-                    if settingsManager.recoveryCount > 0 {
-                        HStack {
-                            Text(l10n.t("general.recoveryStats"))
-                                .font(.caption)
-                            Spacer()
-                            Text("\(settingsManager.recoveryCount) · \(l10n.t("general.recoveryRevertRate")) \(Int(settingsManager.recoveryRevertRate * 100))%")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                if settingsManager.recoveryCount > 0 {
+                    HStack {
+                        Text(l10n.t("general.recoveryStats"))
+                            .font(.caption)
+                        Spacer()
+                        Text("\(settingsManager.recoveryCount) · \(l10n.t("general.recoveryRevertRate")) \(Int(settingsManager.recoveryRevertRate * 100))%")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -887,7 +867,7 @@ struct LayoutsSettingsTab: View {
                                         } label: {
                                             HStack(spacing: 3) {
                                                 Image(systemName: "arrow.down.circle")
-                                                Text("\(l10n.t("layouts.dict.download")) (~\(String(format: "%.1f", dict.approximateSizeMB)) MB)")
+                                                Text("\(l10n.t("layouts.dict.download")) (~\(String(format: "%.1f", dict.approximateSizeMB)) \(l10n.t("common.mb")))")
                                             }
                                         }
                                         .buttonStyle(.borderedProminent)
@@ -1159,7 +1139,7 @@ struct AboutSettingsTab: View {
                         .font(.title2)
                         .fontWeight(.bold)
 
-                    Text(l10n.t("about.version"))
+                    Text(String(format: l10n.t("about.versionFormat"), Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.17"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }

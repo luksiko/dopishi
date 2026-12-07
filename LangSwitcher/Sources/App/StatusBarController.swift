@@ -349,7 +349,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let layoutsSubmenu = NSMenu()
         let currentLayout = KeyboardLayoutDetector.getCurrentLayout()
         for layout in settingsManager.enabledLayouts {
-            let isCurrent = (layout.id == currentLayout?.id || layout.languageCode.lowercased() == currentLayout?.languageCode.lowercased())
+            let isCurrent = layout.id == currentLayout?.id
             let prefix = isCurrent ? "✓ " : "   "
             let item = NSMenuItem(
                 title: "\(prefix)\(layout.displayName)",

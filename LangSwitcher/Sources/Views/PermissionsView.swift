@@ -5,6 +5,7 @@ struct PermissionsView: View {
     @ObservedObject private var service = ServiceStatus.shared
     @State private var copies: [URL] = []
     @State private var hasAccessibility = AccessibilityService.hasAccessibilityPermission
+    private let permissionTimer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
 
     var body: some View {
         ScrollView {
@@ -101,7 +102,7 @@ struct PermissionsView: View {
             .padding()
         }
         .onAppear { refresh() }
-        .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in
+        .onReceive(permissionTimer) { _ in
             hasAccessibility = AccessibilityService.hasAccessibilityPermission
         }
     }

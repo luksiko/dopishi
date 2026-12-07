@@ -253,7 +253,8 @@ enum Strings_ru {
         // ── Окно «О программе» ──────────────────────────────────────
         "about.windowTitle":             "О программе Dopishi",
         "about.appName":                 "Dopishi",
-        "about.version":                 "Версия 1.5.2",
+        "about.version":                 "Версия 1.5.17",
+        "about.versionFormat":           "Версия %@",
         "about.tagline":                 "Локальный AI-ассистент набора текста, автокорректор опечаток и раскладки и мгновенный переключатель языка для macOS",
         "about.howToUse":                "Основные возможности:",
         "about.step1":                   "Локальное AI-автодополнение на Metal и умные ответы (Tab)",
@@ -705,6 +706,29 @@ Dopishi нуждается в разрешении универсального 
         // ── About Tab ───────────────────────────────────────────────
         "about.tab.title":                       "О программе Dopishi",
         "about.tab.description":                 "Быстрый, приватный переключатель раскладок и умный помощник набора текста для macOS.",
+
+        // ── AI Status & Localized Units / Personas ──────────────────
+        "ai.status.starting":                    "Запуск AI-движка…",
+        "ai.status.running":                     "Работает (%@)",
+        "ai.status.stopped":                     "Остановлен",
+        "ai.engine.start":                       "Запустить",
+        "ai.engine.restart":                     "Перезапустить",
+        "ai.predictive.wordsPro":                "%d (PRO)",
+        "ai.benchmark.tps":                      "ток/с",
+        "common.mb":                             "МБ",
+        "ai.ramGuide.badge.8gb":                 "8 ГБ",
+        "ai.ramGuide.badge.16gb":                "16 ГБ",
+        "ai.ramGuide.badge.24gb":                "24+ ГБ",
+        "ai.persona.engineering.name":           "Разработка ПО",
+        "ai.persona.engineering.desc":           "Стиль: Разработка ПО. Отдавай предпочтение точным техническим терминам, именам функций, Markdown, Git коммитам и лаконичным фразам без лишней воды.",
+        "ai.persona.executive.name":             "Деловая переписка",
+        "ai.persona.executive.desc":             "Стиль: Деловая переписка. Формулируй вежливо, дипломатично, структурированно, без фамильярности.",
+        "ai.persona.casual.name":                "Дружеский чат",
+        "ai.persona.casual.desc":                "Стиль: Дружеский чат. Пиши естественно, непринужденно, живо, используя разговорные фразы.",
+        "ai.persona.legal.name":                 "Юридический",
+        "ai.persona.legal.desc":                 "Стиль: Юридический. Используй строгие формулировки договоров, юридические термины, избегай двусмысленности.",
+        "ai.persona.marketing.name":             "Маркетинг и копирайтинг",
+        "ai.persona.marketing.desc":             "Стиль: Маркетинг и копирайтинг. Пиши вовлекающе, выразительно, подчеркивая выгоды и эмоциональный отклик.",
     ]
 
     @MainActor static func register() {

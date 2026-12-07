@@ -252,7 +252,8 @@ enum Strings_fr {
         // ── About Window ────────────────────────────────────────────
         "about.windowTitle":                     "À propos de Dopishi",
         "about.appName":                         "Dopishi",
-        "about.version":                         "Version 1.5.2",
+        "about.version":                         "Version 1.5.17",
+        "about.versionFormat":                   "Version %@",
         "about.tagline":                         "Assistant d’écriture IA local, correction automatique des fautes de frappe et de disposition, et changement instantané de clavier pour macOS",
         "about.howToUse":                        "Fonctionnalités clés :",
         "about.step1":                           "Complétions IA et réponses intelligentes locales sur Metal (Tab pour accepter)",
@@ -705,6 +706,28 @@ Vérifiez également : Confidentialité et sécurité → Surveillance de l’en
         "about.tab.title":                       "À propos de Dopishi",
         "about.tab.description":                 "Sélecteur de disposition de clavier léger et respectueux de la vie privée, et assistant de saisie intelligent pour macOS.",
 
+        // ── AI Status & Localized Units / Personas ──────────────────
+        "ai.status.starting":                    "Démarrage du moteur IA…",
+        "ai.status.running":                     "Actif (%@)",
+        "ai.status.stopped":                     "Arrêté",
+        "ai.engine.start":                       "Démarrer",
+        "ai.engine.restart":                     "Redémarrer",
+        "ai.predictive.wordsPro":                "%d (PRO)",
+        "ai.benchmark.tps":                      "t/s",
+        "common.mb":                             "Mo",
+        "ai.ramGuide.badge.8gb":                 "8 Go",
+        "ai.ramGuide.badge.16gb":                "16 Go",
+        "ai.ramGuide.badge.24gb":                "24+ Go",
+        "ai.persona.engineering.name":           "Ingénierie logicielle",
+        "ai.persona.engineering.desc":           "Style : Ingénierie logicielle. Privilégiez la précision technique, les identifiants de code, Markdown, les conventions Git et des phrases concises.",
+        "ai.persona.executive.name":             "Direction & Affaires",
+        "ai.persona.executive.desc":             "Style : Direction & Affaires. Formulez avec courtoisie, diplomatie et structure sur un ton professionnel.",
+        "ai.persona.casual.name":                "Décontracté & Amical",
+        "ai.persona.casual.desc":                "Style : Décontracté & Amical. Écrivez naturellement, de façon fluide et chaleureuse.",
+        "ai.persona.legal.name":                 "Juridique & Contrats",
+        "ai.persona.legal.desc":                 "Style : Juridique & Contrats. Utilisez une terminologie contractuelle stricte et sans ambiguïté.",
+        "ai.persona.marketing.name":             "Marketing & Créatif",
+        "ai.persona.marketing.desc":             "Style : Marketing & Créatif. Écrivez de manière engageante et expressive en mettant en valeur les bénéfices.",
     ]
 
     @MainActor static func register() {
