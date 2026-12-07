@@ -100,12 +100,13 @@ final class DictationService {
     private var currentLanguageBadge: String = "EN"
     private var isApplyingDelta = false
     private var didReceiveFinalResult = false
+    private var sessionGeneration: UInt64 = 0
     private var finalizeWorkItem: DispatchWorkItem?
     private var pendingAccessibilityService: AccessibilityService?
 
     private let overlayPanel = DictationOverlayPanel()
 
-    private init() {}
+    init() {}
 
     /// Maps a keyboard layout language code and user preference to an `SFSpeechRecognizer` locale identifier.
     static func localeIdentifier(forLayoutLanguageCode code: String?, mode: DictationLanguageMode) -> String {
@@ -139,6 +140,7 @@ final class DictationService {
     }
 
     func cancel() {
+        sessionGeneration &+= 1
         finalizeWorkItem?.cancel()
         finalizeWorkItem = nil
         teardownAudioAndRecognition()
@@ -154,19 +156,21 @@ final class DictationService {
     // MARK: - Start / Stop
 
     private func start(accessibilityService: AccessibilityService) {
+        sessionGeneration &+= 1
+        let generation = sessionGeneration
         requestPermissionsIfNeeded { [weak self] granted in
-            guard let self else { return }
+            guard let self, self.sessionGeneration == generation else { return }
             guard granted else {
                 NSLog("[LangSwitcher] Dictation: microphone or speech recognition permission denied")
                 self.overlayPanel.showTemporaryMessage(LocalizationManager.shared.t("dictation.permissionDenied"))
                 return
             }
-            self.beginListening(accessibilityService: accessibilityService)
+            self.beginListening(accessibilityService: accessibilityService, generation: generation)
         }
     }
 
-    private func beginListening(accessibilityService: AccessibilityService) {
-        guard state == .idle else { return }
+    private func beginListening(accessibilityService: AccessibilityService, generation: UInt64) {
+        guard state == .idle, self.sessionGeneration == generation else { return }
 
         let currentLayoutLang = KeyboardLayoutDetector.getCurrentLayout()?.languageCode
         let mode = SettingsManager.shared.dictationLanguageMode
@@ -223,9 +227,10 @@ final class DictationService {
         overlayPanel.showListening(languageBadge: currentLanguageBadge, transcript: "")
         NSSound(named: "Tink")?.play()
 
+        let sessionGen = self.sessionGeneration
         self.recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.sessionGeneration == sessionGen else { return }
                 if let result {
                     let text = result.bestTranscription.formattedString
                     if !text.isEmpty {
@@ -239,6 +244,14 @@ final class DictationService {
                         self.didReceiveFinalResult = true
                         if self.state == .finalizing {
                             self.flushPendingTranscript()
+                        } else if case .listening = self.state {
+                            if self.latestTranscript.isEmpty {
+                                self.cancel()
+                            } else if let service = self.pendingAccessibilityService {
+                                self.stopAndInsert(accessibilityService: service)
+                            } else {
+                                self.cancel()
+                            }
                         }
                     }
                 }
@@ -276,13 +289,15 @@ final class DictationService {
         NSSound(named: "Pop")?.play()
 
         if didReceiveFinalResult {
-            commitFinalTranscript()
+            flushPendingTranscript()
             return
         }
 
+        let generation = sessionGeneration
         let workItem = DispatchWorkItem { [weak self] in
-            self?.didReceiveFinalResult = true
-            self?.flushPendingTranscript()
+            guard let self, self.sessionGeneration == generation else { return }
+            self.didReceiveFinalResult = true
+            self.flushPendingTranscript()
         }
         finalizeWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: workItem)
@@ -314,14 +329,16 @@ final class DictationService {
         } else {
             insertedTranscript = target
         }
+        let generation = sessionGeneration
         service.applyDictationDelta(backspaceCount: diff.backspaceCount, insertion: diff.insertion) { [weak self] in
-            guard let self else { return }
+            guard let self, self.sessionGeneration == generation else { return }
             self.isApplyingDelta = false
             self.flushPendingTranscript()
         }
     }
 
     private func commitFinalTranscript() {
+        sessionGeneration &+= 1
         finalizeWorkItem?.cancel()
         finalizeWorkItem = nil
 
@@ -341,6 +358,7 @@ final class DictationService {
             audioEngine.stop()
         }
         audioEngine.inputNode.removeTap(onBus: 0)
+        audioEngine.reset()
         recognitionRequest?.endAudio()
         recognitionRequest = nil
         recognitionTask?.cancel()

@@ -49,4 +49,12 @@ final class DictationServiceTests: XCTestCase {
         XCTAssertEqual(identical.backspaceCount, 0)
         XCTAssertEqual(identical.insertion, "")
     }
+
+    func testDictationCancelResetsToIdleSafely() {
+        let service = DictationService()
+        XCTAssertEqual(service.state, .idle)
+        XCTAssertFalse(service.isActive)
+        service.cancel()
+        XCTAssertEqual(service.state, .idle)
+    }
 }
