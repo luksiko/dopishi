@@ -176,6 +176,20 @@ final class SingleKeyLayoutSwitcherTests: XCTestCase {
         XCTAssertFalse(trigger, "Mouse click during modifier hold must cancel single-key trigger")
     }
     
+    func testHighBitFlagsDoNotTrap() {
+        let detector = SingleKeyDetector()
+        detector.targetKey = .rightOption
+
+        // Bit >= 32 set alongside rightOption device mask (e.g. from virtual HID drivers)
+        let highFlags: UInt = (UInt(1) << 40) | 0x0040
+        let down = detector.handleModifierChange(keyCode: 61, flagsRaw: highFlags, timestamp: 600.0)
+        XCTAssertFalse(down)
+        XCTAssertTrue(detector.isKeyDown)
+
+        let up = detector.handleModifierChange(keyCode: 61, flagsRaw: UInt(1) << 40, timestamp: 600.08)
+        XCTAssertTrue(up)
+    }
+
     // MARK: - LayoutSwitchKey Enum Tests
     
     func testLayoutSwitchKeyCodable() throws {

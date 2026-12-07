@@ -130,7 +130,7 @@ final class AccessibilityService {
             return false
         }
 
-        NSLog("[LangSwitcher] getAndReplaceSelectedText: copied text = '\(selectedText)'")
+        NSLog("[LangSwitcher] getAndReplaceSelectedText: copied text (len=\(selectedText.count))")
 
         guard let convertedText = converter(selectedText) else {
             NSLog("[LangSwitcher] getAndReplaceSelectedText: converter returned nil")
@@ -138,7 +138,7 @@ final class AccessibilityService {
             return false
         }
 
-        NSLog("[LangSwitcher] getAndReplaceSelectedText: pasting converted text = '\(convertedText)'")
+        NSLog("[LangSwitcher] getAndReplaceSelectedText: pasting converted text (len=\(convertedText.count))")
 
         // Paste converted text
         TransientPasteboard.writeString(convertedText)
@@ -179,7 +179,7 @@ final class AccessibilityService {
             return false
         }
 
-        NSLog("[LangSwitcher] selectLineAndReplace: copied line = '\(selectedText)' (len=\(selectedText.count))")
+        NSLog("[LangSwitcher] selectLineAndReplace: copied line (len=\(selectedText.count))")
 
         guard let convertedText = converter(selectedText) else {
             NSLog("[LangSwitcher] selectLineAndReplace: converter returned nil, deselecting")
@@ -188,7 +188,7 @@ final class AccessibilityService {
             return false
         }
 
-        NSLog("[LangSwitcher] selectLineAndReplace: pasting = '\(convertedText)'")
+        NSLog("[LangSwitcher] selectLineAndReplace: pasting (len=\(convertedText.count))")
 
         // Paste (replaces the entire selection from cursor to line start)
         TransientPasteboard.writeString(convertedText)
@@ -240,7 +240,7 @@ final class AccessibilityService {
             return false
         }
 
-        NSLog("[LangSwitcher] selectAndReplaceLastWord: copied word = '\(selectedText)'")
+        NSLog("[LangSwitcher] selectAndReplaceLastWord: copied word (len=\(selectedText.count))")
 
         guard let convertedText = converter(selectedText) else {
             NSLog("[LangSwitcher] selectAndReplaceLastWord: converter returned nil, deselecting")
@@ -250,7 +250,7 @@ final class AccessibilityService {
             return false
         }
 
-        NSLog("[LangSwitcher] selectAndReplaceLastWord: pasting converted = '\(convertedText)'")
+        NSLog("[LangSwitcher] selectAndReplaceLastWord: pasting converted (len=\(convertedText.count))")
 
         // Paste converted text (replaces the selection)
         TransientPasteboard.writeString(convertedText)
@@ -378,10 +378,15 @@ final class AccessibilityService {
                 }
 
                 for item in items {
-                    // Check cmd key shortcut (Cmd+C)
+                    // Check cmd key shortcut (plain Cmd+C without Shift/Option/Control)
                     var cmdCharRef: CFTypeRef?
                     if AXUIElementCopyAttributeValue(item, "AXMenuItemCmdChar" as CFString, &cmdCharRef) == .success,
                        let cmdChar = cmdCharRef as? String, cmdChar.lowercased() == "c" {
+                        var cmdModifiersRef: CFTypeRef?
+                        if AXUIElementCopyAttributeValue(item, "AXMenuItemCmdModifiers" as CFString, &cmdModifiersRef) == .success,
+                           let mods = cmdModifiersRef as? Int, mods != 0 {
+                            continue
+                        }
                         var enabledRef: CFTypeRef?
                         if AXUIElementCopyAttributeValue(item, kAXEnabledAttribute as CFString, &enabledRef) == .success,
                            let isEnabled = enabledRef as? Bool, !isEnabled {
@@ -522,7 +527,7 @@ final class AccessibilityService {
             return nil
         }
 
-        NSLog("[LangSwitcher] selectLineKeepingSelection: copied '\(selectedText)'")
+        NSLog("[LangSwitcher] selectLineKeepingSelection: copied (len=\(selectedText.count))")
         restorePasteboard(savedContents)
         return selectedText
     }
@@ -531,7 +536,7 @@ final class AccessibilityService {
     /// The caller is responsible for bringing the target app to the front.
     func pasteReplacingSelection(_ text: String) {
         TransientPasteboard.writeString(text)
-        NSLog("[LangSwitcher] pasteReplacingSelection: '\(text)'")
+        NSLog("[LangSwitcher] pasteReplacingSelection (len=\(text.count))")
         simulatePaste()
     }
 
@@ -762,8 +767,8 @@ final class AccessibilityService {
     // MARK: - Caret Context Inspection
 
     // MARK: WebKit AXTextMarker Dynamic Bindings
-    private typealias AXTextMarkerRangeCopyMarkerFunc = @convention(c) (CFTypeRef) -> CFTypeRef?
-    private typealias AXTextMarkerRangeCreateFunc = @convention(c) (CFAllocator?, CFTypeRef, CFTypeRef) -> CFTypeRef?
+    private typealias AXTextMarkerRangeCopyMarkerFunc = @convention(c) (CFTypeRef) -> Unmanaged<CFTypeRef>?
+    private typealias AXTextMarkerRangeCreateFunc = @convention(c) (CFAllocator?, CFTypeRef, CFTypeRef) -> Unmanaged<CFTypeRef>?
 
     private static let copyStartMarkerFn: AXTextMarkerRangeCopyMarkerFunc? = {
         guard let handle = dlopen(nil, RTLD_NOW) else { return nil }
@@ -787,7 +792,7 @@ final class AccessibilityService {
     }()
 
     private func copyStartMarker(from range: CFTypeRef, element: AXUIElement) -> CFTypeRef? {
-        if let fn = Self.copyStartMarkerFn, let marker = fn(range) {
+        if let fn = Self.copyStartMarkerFn, let marker = fn(range)?.takeRetainedValue() {
             return marker
         }
         var startRef: CFTypeRef?
@@ -798,7 +803,7 @@ final class AccessibilityService {
     }
 
     private func copyEndMarker(from range: CFTypeRef, element: AXUIElement) -> CFTypeRef? {
-        if let fn = Self.copyEndMarkerFn, let marker = fn(range) {
+        if let fn = Self.copyEndMarkerFn, let marker = fn(range)?.takeRetainedValue() {
             return marker
         }
         var endRef: CFTypeRef?
@@ -809,7 +814,7 @@ final class AccessibilityService {
     }
 
     private func createMarkerRange(start: CFTypeRef, end: CFTypeRef, element: AXUIElement) -> CFTypeRef? {
-        if let fn = Self.createRangeFn, let range = fn(kCFAllocatorDefault, start, end) {
+        if let fn = Self.createRangeFn, let range = fn(kCFAllocatorDefault, start, end)?.takeRetainedValue() {
             return range
         }
         var rangeRef: CFTypeRef?
@@ -1386,7 +1391,8 @@ final class AccessibilityService {
                 var wSize: CFTypeRef?
                 if AXUIElementCopyAttributeValue(win as! AXUIElement, kAXPositionAttribute as CFString, &wPos) == .success,
                    AXUIElementCopyAttributeValue(win as! AXUIElement, kAXSizeAttribute as CFString, &wSize) == .success,
-                   let wp = wPos, let ws = wSize {
+                   let wp = wPos, let ws = wSize,
+                   CFGetTypeID(wp) == AXValueGetTypeID(), CFGetTypeID(ws) == AXValueGetTypeID() {
                     _ = AXValueGetValue(wp as! AXValue, .cgPoint, &pt)
                     _ = AXValueGetValue(ws as! AXValue, .cgSize, &sz)
                 }
@@ -1996,7 +2002,7 @@ final class AccessibilityService {
         let appBundleID = NSRunningApplication(processIdentifier: target.processID)?.bundleIdentifier
             ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         if let appBundleID, AutoCorrectionGate.isTerminalApp(bundleID: appBundleID) {
-            replaceWithBackspaces(count: expected.utf16.count, replacement: replacement) { applied in
+            replaceWithBackspaces(count: expected.count, replacement: replacement) { applied in
                 completion(applied)
                 onApplied?(applied)
             }

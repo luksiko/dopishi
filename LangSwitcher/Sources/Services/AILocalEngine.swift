@@ -317,6 +317,8 @@ public actor AILocalEngine {
     public private(set) var activeStitchSession: TokenStitchSession?
     public private(set) var prefixCacheHitCount: Int = 0
     private var cachedPromptTokens: [llama_token] = []
+    private var loadedContextSize: Int = 2048
+    private var hasServedRealRequest: Bool = false
 
     private static let backendInitialized: Void = {
         llama_backend_init()
@@ -383,6 +385,8 @@ public actor AILocalEngine {
         self.batch = llama_batch_init(512, 0, 1)
 
         self.currentModelPath = path
+        self.loadedContextSize = Int(contextSize)
+        self.hasServedRealRequest = false
         self.isLoaded = true
 
         // Background Metal GPU model warmup pass: compiles compute kernels, faults mmap pages,
@@ -457,6 +461,8 @@ public actor AILocalEngine {
         }
         self.vocab = nil
         self.currentModelPath = nil
+        self.loadedContextSize = 2048
+        self.hasServedRealRequest = false
         self.isLoaded = false
         self.activeStitchSession = nil
         self.cachedPromptTokens.removeAll()
@@ -477,9 +483,11 @@ public actor AILocalEngine {
     /// Combines warmup inference and prefix cache reset into an uninterrupted actor operation
     /// so concurrent requests cannot interleave between generation and cache clearing.
     public func performWarmup() {
-        guard isLoaded else { return }
-        _ = try? generateContinuation(prompt: "<bos>", maxTokens: 1)
-        clearPrefixCache()
+        guard isLoaded, !hasServedRealRequest else { return }
+        _ = try? generateContinuation(prompt: "<bos>", maxTokens: 1, isWarmup: true)
+        if !hasServedRealRequest {
+            clearPrefixCache()
+        }
     }
 
     // MARK: - Tokenization
@@ -557,12 +565,16 @@ public actor AILocalEngine {
         temperature: Float = 0.2,
         stopSequences: [String] = ["<|im_end|>", "<|endoftext|>", "<|im_start|>", "<eos>", "<|eot_id|>", "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>", "<|file_separator|>", "\n"],
         stopAtWordBoundary: Bool = false,
+        isWarmup: Bool = false,
         onToken: (@Sendable (String) -> Void)? = nil
     ) throws -> String {
         guard isLoaded, let ctx = context, let v = vocab, var b = batch else {
             throw AILocalEngineError.notLoaded
         }
         defer { self.batch = b }
+        if !isWarmup {
+            hasServedRealRequest = true
+        }
 
         guard !Task.isCancelled else {
             throw AILocalEngineError.executionCancelled
@@ -575,7 +587,7 @@ public actor AILocalEngine {
         }
 
         // Keep prompt within safe context bounds (leave headroom for generated tokens)
-        let maxPromptTokens = 1536
+        let maxPromptTokens = max(128, loadedContextSize - max(maxTokens, 16) - 16)
         let promptTokens = rawPromptTokens.count > maxPromptTokens
             ? Array(rawPromptTokens.suffix(maxPromptTokens))
             : rawPromptTokens
@@ -779,12 +791,14 @@ public actor AILocalEngine {
 
         var buf = [CChar](repeating: 0, count: 4096)
         let n = llama_chat_apply_template(tmpl, cMessages, cMessages.count, addAssistant, &buf, Int32(buf.count))
-        if n >= 0 && n <= buf.count {
+        if n >= 0 && Int(n) < buf.count {
+            buf[Int(n)] = 0
             return String(cString: buf)
-        } else if n > buf.count {
+        } else if n >= 0 {
             var largeBuf = [CChar](repeating: 0, count: Int(n) + 16)
             let n2 = llama_chat_apply_template(tmpl, cMessages, cMessages.count, addAssistant, &largeBuf, Int32(largeBuf.count))
-            if n2 >= 0 {
+            if n2 >= 0 && Int(n2) < largeBuf.count {
+                largeBuf[Int(n2)] = 0
                 return String(cString: largeBuf)
             }
         }

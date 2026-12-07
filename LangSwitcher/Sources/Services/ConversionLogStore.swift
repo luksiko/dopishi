@@ -57,6 +57,9 @@ final class ConversionLogStore: ObservableObject {
         if sqlite3_open(path, &db) != SQLITE_OK {
             let err = db.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
             NSLog("[LangSwitcher] ConversionLogStore: failed to open database: \(err)")
+            if let db {
+                sqlite3_close(db)
+            }
             db = nil
         }
     }
@@ -121,7 +124,7 @@ final class ConversionLogStore: ObservableObject {
         sqlite3_bind_text(stmt, 6, (conversionMode as NSString).utf8String, -1, sqliteTransient)
         
         if sqlite3_step(stmt) == SQLITE_DONE {
-            NSLog("[LangSwitcher] ConversionLogStore: logged conversion '\(inputText)' -> '\(outputText)'")
+            NSLog("[LangSwitcher] ConversionLogStore: logged conversion (inLen=\(inputText.count), outLen=\(outputText.count))")
             fetchAll() // Refresh published list
         } else {
             NSLog("[LangSwitcher] ConversionLogStore: INSERT failed")
@@ -146,11 +149,11 @@ final class ConversionLogStore: ObservableObject {
         while sqlite3_step(stmt) == SQLITE_ROW {
             let id = sqlite3_column_int64(stmt, 0)
             let timestamp = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1))
-            let inputText = String(cString: sqlite3_column_text(stmt, 2))
-            let outputText = String(cString: sqlite3_column_text(stmt, 3))
-            let sourceLayout = String(cString: sqlite3_column_text(stmt, 4))
-            let targetLayout = String(cString: sqlite3_column_text(stmt, 5))
-            let conversionMode = String(cString: sqlite3_column_text(stmt, 6))
+            let inputText = Self.columnString(stmt, 2)
+            let outputText = Self.columnString(stmt, 3)
+            let sourceLayout = Self.columnString(stmt, 4)
+            let targetLayout = Self.columnString(stmt, 5)
+            let conversionMode = Self.columnString(stmt, 6)
             
             let isCorrect: Bool?
             if sqlite3_column_type(stmt, 7) == SQLITE_NULL {
@@ -275,8 +278,18 @@ final class ConversionLogStore: ObservableObject {
         if sqlite3_exec(db, sql, nil, nil, &errMsg) == SQLITE_OK {
             logs.removeAll()
             NSLog("[LangSwitcher] ConversionLogStore: cleared all logs")
+        } else {
+            let err = errMsg.map { String(cString: $0) } ?? "unknown"
+            NSLog("[LangSwitcher] ConversionLogStore: failed to clear logs: \(err)")
         }
-        sqlite3_free(errMsg)
+        if let errMsg {
+            sqlite3_free(errMsg)
+        }
+    }
+
+    private static func columnString(_ stmt: OpaquePointer?, _ col: Int32) -> String {
+        guard let ptr = sqlite3_column_text(stmt, col) else { return "" }
+        return String(cString: ptr)
     }
     
     // MARK: - Export as JSON

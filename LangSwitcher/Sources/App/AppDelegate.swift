@@ -273,12 +273,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var capturedOutput: String?
         var capturedTargetLayout: String?
         let success = accessibilityService.getAndReplaceSelectedText { [weak self] (text: String) -> String? in
-            NSLog("[LangSwitcher] getAndReplaceSelectedText got text: '\(text)' (len=\(text.count))")
+            NSLog("[LangSwitcher] getAndReplaceSelectedText got text (len=\(text.count))")
             capturedInput = text
             if let info = self?.textConverter.convertSelectedTextWithInfo(text) {
                 capturedOutput = info.text
                 capturedTargetLayout = info.targetLayoutID
-                NSLog("[LangSwitcher] convertSelectedText returned: \(info.text)")
+                NSLog("[LangSwitcher] convertSelectedText returned (len=\(info.text.count))")
                 return info.text
             }
             NSLog("[LangSwitcher] convertSelectedText returned: nil")
@@ -288,7 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if success {
             NSLog("[LangSwitcher] Direct conversion succeeded")
             settingsManager.incrementConversionCount()
-            logConversion(input: capturedInput, output: capturedOutput, mode: "direct")
+            logConversion(input: capturedInput, output: capturedOutput, mode: "direct", targetLayoutID: capturedTargetLayout)
             switchLayoutIfNeeded(targetLayoutID: capturedTargetLayout, conversionOccurred: true)
             playFeedback()
             showConversionNotification(input: capturedInput, output: capturedOutput)
@@ -333,7 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var capturedTargetLayout: String?
         let success = accessibilityService.selectAndReplaceLastWord { [weak self] (text: String) -> String? in
             guard let self = self else { return nil }
-            NSLog("[LangSwitcher] lastWord got: '\(text)'")
+            NSLog("[LangSwitcher] lastWord got text (len=\(text.count))")
             
             if self.textConverter.looksLikeWrongLayout(text) {
                 capturedInput = text
@@ -348,7 +348,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         
         if success {
             settingsManager.incrementConversionCount()
-            logConversion(input: capturedInput, output: capturedOutput, mode: "lastWord")
+            logConversion(input: capturedInput, output: capturedOutput, mode: "lastWord", targetLayoutID: capturedTargetLayout)
             switchLayoutIfNeeded(targetLayoutID: capturedTargetLayout, conversionOccurred: true)
             playFeedback()
             showConversionNotification(input: capturedInput, output: capturedOutput)
@@ -371,7 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var usedRecovery = false
         let success = accessibilityService.selectLineAndReplace { [weak self] (lineText: String) -> String? in
             guard let self = self else { return nil }
-            NSLog("[LangSwitcher] greedyLine got line: '\(lineText)' (len=\(lineText.count))")
+            NSLog("[LangSwitcher] greedyLine got line (len=\(lineText.count))")
             
             capturedInput = lineText
 
@@ -398,7 +398,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             logConversion(
                 input: capturedInput,
                 output: capturedOutput,
-                mode: usedRecovery ? "thoughtRecovery" : "greedyLine"
+                mode: usedRecovery ? "thoughtRecovery" : "greedyLine",
+                targetLayoutID: capturedTargetLayout
             )
             switchLayoutIfNeeded(targetLayoutID: capturedTargetLayout, conversionOccurred: true)
             playFeedback()
@@ -487,7 +488,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         settingsManager.incrementConversionCount()
         settingsManager.incrementRecoveryCount()
-        logConversion(input: original, output: text, mode: "thoughtRecovery")
+        logConversion(input: original, output: text, mode: "thoughtRecovery", targetLayoutID: target)
         switchLayoutIfNeeded(targetLayoutID: target, conversionOccurred: true)
         playFeedback()
         showConversionNotification(input: original, output: text)
@@ -544,15 +545,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     
     // MARK: - Conversion Logging
     
-    private func logConversion(input: String?, output: String?, mode: String) {
+    private func logConversion(input: String?, output: String?, mode: String, targetLayoutID: String? = nil) {
         guard settingsManager.loggingEnabled else { return }
         guard let input = input, let output = output else { return }
+        guard !AutoCorrectionGate.containsSensitiveInformation(input),
+              !AutoCorrectionGate.containsSensitiveInformation(output) else {
+            return
+        }
+        let fieldInfo = accessibilityService.focusedFieldRole()
+        if AutoCorrectionGate.isSecureField(role: fieldInfo?.role, subrole: fieldInfo?.subrole) {
+            return
+        }
+        let windowCtx = accessibilityService.activeWindowContext()
+        if AutoCorrectionGate.isPrivateOrIncognitoWindow(
+            bundleID: windowCtx.bundleID,
+            windowTitle: windowCtx.windowTitle,
+            windowElement: windowCtx.windowElement
+        ) {
+            return
+        }
         
         let layouts = settingsManager.enabledLayouts
         let layoutIDs = layouts.map(\.id)
         
         let sourceLayout = LayoutMapper.detectSourceLayout(text: input, candidateLayouts: layoutIDs) ?? "unknown"
-        let targetLayout = layouts.first(where: { $0.id != sourceLayout })?.id ?? "unknown"
+        let targetLayout = (targetLayoutID?.isEmpty == false ? targetLayoutID : nil)
+            ?? layouts.first(where: { $0.id != sourceLayout })?.id
+            ?? "unknown"
         
         conversionLogStore.log(
             inputText: input,

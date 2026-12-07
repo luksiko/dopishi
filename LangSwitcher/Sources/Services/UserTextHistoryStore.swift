@@ -58,6 +58,9 @@ final class UserTextHistoryStore: ObservableObject {
         if sqlite3_open(path, &db) != SQLITE_OK {
             let err = db.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
             NSLog("[LangSwitcher] UserTextHistoryStore: failed to open database: %@", err)
+            if let db {
+                sqlite3_close(db)
+            }
             db = nil
         }
     }
@@ -270,10 +273,10 @@ final class UserTextHistoryStore: ObservableObject {
         while sqlite3_step(stmt) == SQLITE_ROW {
             let id = sqlite3_column_int64(stmt, 0)
             let time = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1))
-            let bid = String(cString: sqlite3_column_text(stmt, 2))
-            let text = String(cString: sqlite3_column_text(stmt, 3))
+            let bid = Self.columnString(stmt, 2)
+            let text = Self.columnString(stmt, 3)
             let wc = Int(sqlite3_column_int(stmt, 4))
-            let lang = String(cString: sqlite3_column_text(stmt, 5))
+            let lang = Self.columnString(stmt, 5)
             results.append(UserTextSnippet(id: id, timestamp: time, bundleID: bid, text: text, wordCount: wc, language: lang))
         }
         return results
@@ -302,9 +305,24 @@ final class UserTextHistoryStore: ObservableObject {
     
     func clearHistory() {
         guard let db = db else { return }
-        sqlite3_exec(db, "DELETE FROM user_text_history;", nil, nil, nil)
-        sqlite3_exec(db, "VACUUM;", nil, nil, nil)
-        totalSnippetCount = 0
+        var errMsg: UnsafeMutablePointer<CChar>?
+        if sqlite3_exec(db, "DELETE FROM user_text_history;", nil, nil, &errMsg) == SQLITE_OK {
+            totalSnippetCount = 0
+            if sqlite3_exec(db, "VACUUM;", nil, nil, &errMsg) != SQLITE_OK {
+                let err = errMsg.map { String(cString: $0) } ?? "unknown"
+                NSLog("[LangSwitcher] UserTextHistoryStore: VACUUM failed: %@", err)
+                if let errMsg { sqlite3_free(errMsg) }
+            }
+        } else {
+            let err = errMsg.map { String(cString: $0) } ?? "unknown"
+            NSLog("[LangSwitcher] UserTextHistoryStore: failed to clear history: %@", err)
+            if let errMsg { sqlite3_free(errMsg) }
+        }
+    }
+
+    private static func columnString(_ stmt: OpaquePointer?, _ col: Int32) -> String {
+        guard let ptr = sqlite3_column_text(stmt, col) else { return "" }
+        return String(cString: ptr)
     }
     
     private func updateSnippetCount() {
