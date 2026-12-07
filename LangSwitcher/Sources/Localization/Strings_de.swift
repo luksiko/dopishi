@@ -720,6 +720,8 @@ Prüfen Sie auch: Datenschutz & Sicherheit → Eingabeüberwachung — Dopishi m
         "ai.ramGuide.badge.8gb": "8 GB",
         "ai.ramGuide.badge.16gb": "16 GB",
         "ai.ramGuide.badge.24gb": "24+ GB",
+        "ai.persona.natural.name": "Natürlich (Standard)",
+        "ai.persona.natural.desc": "Passt sich natürlich an deinen aktuellen Text an, ohne einen festen Stil vorzugeben.",
         "ai.persona.engineering.name": "Softwareentwicklung",
         "ai.persona.engineering.desc": "Stil: Softwareentwicklung. Bevorzuge technische Präzision, Code-Bezeichner, Markdown-Syntax, Git-Konventionen und knappe Formulierungen.",
         "ai.persona.executive.name": "Geschäftskorrespondenz",

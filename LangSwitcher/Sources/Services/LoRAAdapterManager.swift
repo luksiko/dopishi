@@ -63,13 +63,21 @@ public final class LoRAAdapterManager: ObservableObject {
     }
 
     public init() {
-        self.activeAdapterId = defaults.string(forKey: activeKey) ?? "engineering"
+        self.activeAdapterId = defaults.string(forKey: activeKey) ?? "natural"
         setupBuiltIns()
         loadCustomAdapters()
     }
 
     private func setupBuiltIns() {
         builtInAdapters = [
+            LoRAAdapterDescriptor(
+                id: "natural",
+                name: "Natural (Default)",
+                icon: "text.bubble",
+                systemPromptRu: "",
+                systemPromptEn: "",
+                temperature: 0.2
+            ),
             LoRAAdapterDescriptor(
                 id: "engineering",
                 name: "Software Engineering",
@@ -132,7 +140,7 @@ public final class LoRAAdapterManager: ObservableObject {
     public func removeCustomAdapter(id: String) {
         customAdapters.removeAll { $0.id == id }
         if activeAdapterId == id {
-            activeAdapterId = "engineering"
+            activeAdapterId = "natural"
         }
         if let data = try? JSONEncoder().encode(customAdapters) {
             defaults.set(data, forKey: customAdaptersKey)
@@ -141,7 +149,8 @@ public final class LoRAAdapterManager: ObservableObject {
 
     public func personaPrompt(for isCyrillic: Bool) -> String? {
         guard let active = activeAdapter else { return nil }
-        return isCyrillic ? active.systemPromptRu : active.systemPromptEn
+        let text = isCyrillic ? active.systemPromptRu : active.systemPromptEn
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
     }
 
     public func effectiveTemperature(base: Float = 0.3) -> Float {

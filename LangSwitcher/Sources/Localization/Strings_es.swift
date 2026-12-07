@@ -755,6 +755,8 @@ Comprueba también: Privacidad y seguridad → Monitorización de entrada: Dopis
         "ai.ramGuide.badge.8gb":          "8 GB",
         "ai.ramGuide.badge.16gb":         "16 GB",
         "ai.ramGuide.badge.24gb":         "24+ GB",
+        "ai.persona.natural.name":        "Natural (predeterminado)",
+        "ai.persona.natural.desc":        "Se adapta de forma natural a tu texto actual sin imponer un estilo específico.",
         "ai.persona.engineering.name":    "Ingeniería de software",
         "ai.persona.engineering.desc":    "Estilo: Ingeniería de software. Prefiere precisión técnica, identificadores de código, Markdown, convenciones de Git y expresiones concisas.",
         "ai.persona.executive.name":      "Ejecutivo y negocios",

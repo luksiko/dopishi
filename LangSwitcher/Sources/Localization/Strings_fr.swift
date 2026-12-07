@@ -718,6 +718,8 @@ Vérifiez également : Confidentialité et sécurité → Surveillance de l’en
         "ai.ramGuide.badge.8gb":                 "8 Go",
         "ai.ramGuide.badge.16gb":                "16 Go",
         "ai.ramGuide.badge.24gb":                "24+ Go",
+        "ai.persona.natural.name":               "Naturel (Par défaut)",
+        "ai.persona.natural.desc":               "S'adapte naturellement à votre texte actuel sans imposer de style spécifique.",
         "ai.persona.engineering.name":           "Ingénierie logicielle",
         "ai.persona.engineering.desc":           "Style : Ingénierie logicielle. Privilégiez la précision technique, les identifiants de code, Markdown, les conventions Git et des phrases concises.",
         "ai.persona.executive.name":             "Direction & Affaires",

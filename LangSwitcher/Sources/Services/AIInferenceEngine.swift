@@ -318,19 +318,18 @@ final class AIInferenceEngine: ObservableObject {
         return "/no_think\n" + context
     }
 
-    nonisolated static func completionMessages(
-        context: String,
-        afterCaret: String,
+    private nonisolated static func buildInstructionBlock(
+        isCyrillic: Bool,
         instructions: String?,
-        screenContext: String? = nil,
-        hasPendingQuestion: Bool = false,
-        appName: String? = nil,
-        windowTitle: String? = nil,
-        webDomain: String? = nil,
-        allowProfanity: Bool = false,
-        frameUserDirective: Bool = false
-    ) -> [[String: String]] {
-        let isCyrillic = containsCyrillic(activeParagraph(in: context))
+        screenContext: String?,
+        hasPendingQuestion: Bool,
+        appName: String?,
+        windowTitle: String?,
+        webDomain: String?,
+        persona: String? = nil,
+        allowProfanity: Bool,
+        afterCaret: String
+    ) -> String {
         var system = isCyrillic ? defaultSystemPromptRu : defaultSystemPromptEn
         if !allowProfanity {
             let profanityPrompt = isCyrillic
@@ -373,6 +372,9 @@ final class AIInferenceEngine: ObservableObject {
                 system += "\n" + docPrompt
             }
         }
+        if let personaText = persona?.trimmingCharacters(in: .whitespacesAndNewlines), !personaText.isEmpty {
+            system += "\n" + personaText
+        }
         let extra = instructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !extra.isEmpty { system += "\n" + extra }
         if let screenContext = screenContext?.trimmingCharacters(in: .whitespacesAndNewlines), !screenContext.isEmpty {
@@ -388,8 +390,79 @@ final class AIInferenceEngine: ObservableObject {
            let data = try? JSONSerialization.data(withJSONObject: ["after": afterCaret], options: [.sortedKeys]) {
             system += "\nInsert before the following existing suffix, without repeating it: " + String(decoding: data, as: UTF8.self)
         }
+        return system
+    }
+
+    nonisolated static func completionMessages(
+        context: String,
+        afterCaret: String,
+        instructions: String?,
+        screenContext: String? = nil,
+        hasPendingQuestion: Bool = false,
+        appName: String? = nil,
+        windowTitle: String? = nil,
+        webDomain: String? = nil,
+        allowProfanity: Bool = false,
+        frameUserDirective: Bool = false
+    ) -> [[String: String]] {
+        let isCyrillic = containsCyrillic(activeParagraph(in: context))
+        let system = buildInstructionBlock(
+            isCyrillic: isCyrillic,
+            instructions: instructions,
+            screenContext: screenContext,
+            hasPendingQuestion: hasPendingQuestion,
+            appName: appName,
+            windowTitle: windowTitle,
+            webDomain: webDomain,
+            persona: nil,
+            allowProfanity: allowProfanity,
+            afterCaret: afterCaret
+        )
         let userContent = frameUserDirective ? userContinuationDirective(for: context) : context
         return [["role": "system", "content": system], ["role": "user", "content": userContent]]
+    }
+
+    nonisolated static func buildInstructPrefillMessages(
+        instructions: String?,
+        screenContext: String?,
+        hasPendingQuestion: Bool,
+        appName: String?,
+        windowTitle: String?,
+        webDomain: String?,
+        persona: String?,
+        allowProfanity: Bool,
+        isCyrillic: Bool,
+        afterCaret: String
+    ) -> [(role: String, content: String)] {
+        let content = buildInstructionBlock(
+            isCyrillic: isCyrillic,
+            instructions: instructions,
+            screenContext: screenContext,
+            hasPendingQuestion: hasPendingQuestion,
+            appName: appName,
+            windowTitle: windowTitle,
+            webDomain: webDomain,
+            persona: persona,
+            allowProfanity: allowProfanity,
+            afterCaret: afterCaret
+        )
+        return [(role: "user", content: content)]
+    }
+
+    nonisolated static func assembleInstructPrefillPrompt(renderedTemplate: String, rawPrompt: String) -> String {
+        let base: String
+        if renderedTemplate.contains("<think>") || renderedTemplate.contains("<|im_start|>assistant") {
+            base = appendingClosedThinkingBlock(to: renderedTemplate)
+        } else {
+            base = renderedTemplate
+        }
+        return base + rawPrompt
+    }
+
+    nonisolated static func isValidAfterStrippedSpace(_ raw: String, trailingSpaceStripped: Bool) -> Bool {
+        guard trailingSpaceStripped else { return true }
+        guard let first = raw.first else { return false }
+        return first.isWhitespace || first.isPunctuation
     }
 
     nonisolated static func baseModelContextPrefix(
@@ -402,6 +475,7 @@ final class AIInferenceEngine: ObservableObject {
         persona: String? = nil,
         allowProfanity: Bool = false
     ) -> String {
+        _ = allowProfanity
         var prefix = ""
         let isCyr = containsCyrillic(activeParagraph(in: context))
 
@@ -411,10 +485,9 @@ final class AIInferenceEngine: ObservableObject {
             prefix += (isCyr ? "Тема: " : "Topic: ") + title + "\n\n"
         }
 
-        var styleItems = [instructions, persona].compactMap { $0 }.filter { !$0.isEmpty }
-        if !allowProfanity {
-            styleItems.append(isCyr ? "Без ненормативной лексики и мата." : "No profanity or vulgar language.")
-        }
+        let styleItems = [instructions, persona]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
         let combined = styleItems.joined(separator: "\n")
         if !combined.isEmpty {
             prefix += (isCyr ? "Стиль и правила:\n" : "Style and instructions:\n") + combined + "\n\n"
@@ -651,35 +724,61 @@ final class AIInferenceEngine: ObservableObject {
         let healsWord = !wordBuffer.isEmpty && context.hasSuffix(wordBuffer)
         let generationContext = context
         guard !generationContext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        // Preserve a trailing space in context so chat templates and base models see
-        // an explicit word boundary and predict subsequent words rather than completing
-        // the word preceding the space.
-        let rawPrompt: String
-        if !wordBuffer.isEmpty {
-            rawPrompt = Self.continuationPrefix(generationContext)
-        } else if generationContext.hasSuffix(" ") {
-            rawPrompt = Self.continuationPrefix(generationContext) + " "
-        } else {
-            rawPrompt = Self.continuationPrefix(generationContext)
-        }
+        // Never emit a trailing standalone space token into BPE/SentencePiece models;
+        // enforce a leading space on the first sampled token instead when appropriate.
+        let rawPrompt = Self.continuationPrefix(generationContext)
+        let trailingSpaceStripped = wordBuffer.isEmpty && (generationContext.last == " " || generationContext.last == "\t")
         var prompt = rawPrompt
 
         // Native Metal direct execution
         if await AILocalEngine.shared.isLoaded {
             let isCyr = Self.containsCyrillic(Self.activeParagraph(in: context))
             let persona = LoRAAdapterManager.shared.personaPrompt(for: isCyr)
-            let nativePrompt = Self.buildCompletionPrompt(
-                context: context,
-                rawPrompt: rawPrompt,
-                afterCaret: afterCaret,
-                instructions: customInstructions,
-                screenContext: screenContext,
-                appName: appName,
-                windowTitle: windowTitle,
-                webDomain: webDomain,
-                persona: persona,
-                allowProfanity: allowProfanity
-            )
+            let usesChatTemplate = await modelUsesChatTemplate(at: model) ?? false
+            let nativePrompt: String
+            if usesChatTemplate && afterCaret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let instructMessages = Self.buildInstructPrefillMessages(
+                    instructions: customInstructions,
+                    screenContext: screenContext,
+                    hasPendingQuestion: hasPendingQuestion,
+                    appName: appName,
+                    windowTitle: windowTitle,
+                    webDomain: webDomain,
+                    persona: persona,
+                    allowProfanity: allowProfanity,
+                    isCyrillic: isCyr,
+                    afterCaret: afterCaret
+                )
+                if let rendered = await AILocalEngine.shared.applyChatTemplate(messages: instructMessages, addAssistant: true) {
+                    nativePrompt = Self.assembleInstructPrefillPrompt(renderedTemplate: rendered, rawPrompt: rawPrompt)
+                } else {
+                    nativePrompt = Self.buildCompletionPrompt(
+                        context: context,
+                        rawPrompt: rawPrompt,
+                        afterCaret: afterCaret,
+                        instructions: customInstructions,
+                        screenContext: screenContext,
+                        appName: appName,
+                        windowTitle: windowTitle,
+                        webDomain: webDomain,
+                        persona: persona,
+                        allowProfanity: allowProfanity
+                    )
+                }
+            } else {
+                nativePrompt = Self.buildCompletionPrompt(
+                    context: context,
+                    rawPrompt: rawPrompt,
+                    afterCaret: afterCaret,
+                    instructions: customInstructions,
+                    screenContext: screenContext,
+                    appName: appName,
+                    windowTitle: windowTitle,
+                    webDomain: webDomain,
+                    persona: persona,
+                    allowProfanity: allowProfanity
+                )
+            }
 
             let started = Date()
             let effectiveTemp = LoRAAdapterManager.shared.effectiveTemperature(base: 0.2)
@@ -690,7 +789,10 @@ final class AIInferenceEngine: ObservableObject {
                         prompt: nativePrompt,
                         maxTokens: Self.predictionTokenBudget(context: context, maxWords: maxWords),
                         temperature: effectiveTemp,
-                        stopAtWordBoundary: maxWords == 1
+                        stopAtWordBoundary: maxWords == 1,
+                        requireLeadingSpace: trailingSpaceStripped,
+                        minFirstTokenProbability: 0.08,
+                        minNumericFirstTokenProbability: 0.45
                     ) { partial in
                         guard !streamCancelled.withLock({ $0 }) else { return }
                         var currentRaw = partial
@@ -774,7 +876,7 @@ final class AIInferenceEngine: ObservableObject {
             "prompt": prompt,
             "n_predict": Self.predictionTokenBudget(context: context, maxWords: maxWords),
             "stop": [
-                "<|im_end|>", "<|endoftext|>", "<|im_start|>", "<end_of_turn>", "<start_of_turn>", "<eos>", "<|eot_id|>",
+                "<|im_end|>", "<|endoftext|>", "<|im_start|>", "<end_of_turn>", "<start_of_turn>", "<|turn>", "<turn|>", "<eos>", "<|eot_id|>",
                 "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>", "<|file_separator|>",
                 "[User", "[user", "[USER", "User:", "user:", "USER:", "User [", "user [", "User 0", "user 0",
                 "[Assistant", "[assistant", "[ASSISTANT", "Assistant:", "assistant:",
@@ -806,6 +908,10 @@ final class AIInferenceEngine: ObservableObject {
                         var currentRaw = accumulatedRaw
                         if healsWord, let healed = Self.healedContinuation(currentRaw, wordBuffer: wordBuffer) {
                             currentRaw = healed
+                        }
+
+                        if trailingSpaceStripped && !currentRaw.isEmpty && !Self.isValidAfterStrippedSpace(currentRaw, trailingSpaceStripped: true) {
+                            break
                         }
                         
                         if let cleaned = Self.cleanAndTrimContinuation(
@@ -844,7 +950,8 @@ final class AIInferenceEngine: ObservableObject {
                     if healsWord, let healed = Self.healedContinuation(currentRaw, wordBuffer: wordBuffer) {
                         currentRaw = healed
                     }
-                    if let cleaned = Self.cleanAndTrimContinuation(
+                    if Self.isValidAfterStrippedSpace(currentRaw, trailingSpaceStripped: trailingSpaceStripped),
+                       let cleaned = Self.cleanAndTrimContinuation(
                         raw: currentRaw,
                         context: context,
                         wordBuffer: healsWord ? "" : wordBuffer,
@@ -878,6 +985,7 @@ final class AIInferenceEngine: ObservableObject {
                 if healsWord, let healed = Self.healedContinuation(raw, wordBuffer: wordBuffer) {
                     raw = healed
                 }
+                guard Self.isValidAfterStrippedSpace(raw, trailingSpaceStripped: trailingSpaceStripped) else { return nil }
                 guard let cleaned = Self.cleanAndTrimContinuation(raw: raw, context: context,
                     wordBuffer: healsWord ? "" : wordBuffer, maxWords: maxWords, afterCaret: afterCaret,
                     screenContext: screenContext, allowProfanity: allowProfanity) else { return nil }
@@ -920,7 +1028,7 @@ final class AIInferenceEngine: ObservableObject {
 
         // Stop at ChatML control tags and dialogue role tokens occurring in generation
         let stopTags = [
-            "<|im_end|>", "<|endoftext|>", "<|im_start|>", "<end_of_turn>", "<start_of_turn>", "<eos>", "<|eot_id|>",
+            "<|im_end|>", "<|endoftext|>", "<|im_start|>", "<end_of_turn>", "<start_of_turn>", "<|turn>", "<turn|>", "<eos>", "<|eot_id|>",
             "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>", "<|file_separator|>",
             "[User", "[user", "[USER", "User:", "user:", "USER:",
             "[Assistant", "[assistant", "[ASSISTANT", "Assistant:", "assistant:",

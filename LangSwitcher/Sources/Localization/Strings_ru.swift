@@ -719,6 +719,8 @@ Dopishi нуждается в разрешении универсального 
         "ai.ramGuide.badge.8gb":                 "8 ГБ",
         "ai.ramGuide.badge.16gb":                "16 ГБ",
         "ai.ramGuide.badge.24gb":                "24+ ГБ",
+        "ai.persona.natural.name":               "Естественный (по умолчанию)",
+        "ai.persona.natural.desc":               "Естественно подстраивается под ваш текущий текст без навязывания узкого стиля.",
         "ai.persona.engineering.name":           "Разработка ПО",
         "ai.persona.engineering.desc":           "Стиль: Разработка ПО. Отдавай предпочтение точным техническим терминам, именам функций, Markdown, Git коммитам и лаконичным фразам без лишней воды.",
         "ai.persona.executive.name":             "Деловая переписка",

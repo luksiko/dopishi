@@ -811,4 +811,91 @@ extension AIInferenceTests {
         let settings = SettingsManager.shared
         XCTAssertTrue(settings.proFimEnabled, "proFimEnabled must default to true")
     }
+
+    // MARK: - Stage 1 Base vs Instruct Prompt & Gemma 4 Stop Token Tests
+
+    func testBaseModelContextPrefixIsEmptyByDefault() {
+        let prefix = AIInferenceEngine.baseModelContextPrefix(
+            context: "Привет, как твои ",
+            instructions: nil,
+            screenContext: nil,
+            appName: "Telegram",
+            windowTitle: nil,
+            webDomain: nil,
+            persona: nil,
+            allowProfanity: false
+        )
+        XCTAssertEqual(prefix, "")
+        XCTAssertFalse(prefix.contains("Стиль и правила"))
+        XCTAssertFalse(prefix.contains("Без ненормативной лексики"))
+    }
+
+    func testBuildInstructPrefillMessagesAndAssembly() {
+        let messages = AIInferenceEngine.buildInstructPrefillMessages(
+            instructions: "Write concisely",
+            screenContext: "Partner: How are you?",
+            hasPendingQuestion: false,
+            appName: "Slack",
+            windowTitle: "#general",
+            webDomain: nil,
+            persona: nil,
+            allowProfanity: false,
+            isCyrillic: false,
+            afterCaret: ""
+        )
+        XCTAssertEqual(messages.count, 1)
+        XCTAssertEqual(messages[0].role, "user")
+        XCTAssertTrue(messages[0].content.contains("Now, please complete the following text"))
+        XCTAssertTrue(messages[0].content.contains("Active application: Slack."))
+        XCTAssertTrue(messages[0].content.contains("Write concisely"))
+        XCTAssertTrue(messages[0].content.contains("Partner: How are you?"))
+
+        let gemmaRendered = "<start_of_turn>user\n\(messages[0].content)\n<end_of_turn>\n<start_of_turn>model\n"
+        let gemmaAssembled = AIInferenceEngine.assembleInstructPrefillPrompt(
+            renderedTemplate: gemmaRendered,
+            rawPrompt: "I am doing"
+        )
+        XCTAssertEqual(gemmaAssembled, gemmaRendered + "I am doing")
+        XCTAssertFalse(gemmaAssembled.contains("<think>"))
+
+        let qwenRendered = "<|im_start|>user\n\(messages[0].content)<|im_end|>\n<|im_start|>assistant\n"
+        let qwenAssembled = AIInferenceEngine.assembleInstructPrefillPrompt(
+            renderedTemplate: qwenRendered,
+            rawPrompt: "I am doing"
+        )
+        XCTAssertEqual(qwenAssembled, qwenRendered + "<think>\n\n</think>\nI am doing")
+    }
+
+    func testCleanAndTrimContinuationStopsAtGemma4TurnTags() {
+        let cleanedTurnOpen = AIInferenceEngine.cleanAndTrimContinuation(
+            raw: " очень хорошо<|turn>user",
+            context: "Дела",
+            wordBuffer: "",
+            maxWords: 4
+        )
+        XCTAssertEqual(cleanedTurnOpen, " очень хорошо")
+
+        let cleanedTurnClose = AIInferenceEngine.cleanAndTrimContinuation(
+            raw: " скоро приеду<turn|>extra",
+            context: "Я",
+            wordBuffer: "",
+            maxWords: 4
+        )
+        XCTAssertEqual(cleanedTurnClose, " скоро приеду")
+
+        XCTAssertNil(AIInferenceEngine.cleanAndTrimContinuation(
+            raw: "<|turn>model",
+            context: "Привет ",
+            wordBuffer: "",
+            maxWords: 4
+        ))
+    }
+
+    func testIsValidAfterStrippedSpace() {
+        XCTAssertTrue(AIInferenceEngine.isValidAfterStrippedSpace(" друг", trailingSpaceStripped: true))
+        XCTAssertTrue(AIInferenceEngine.isValidAfterStrippedSpace(", конечно", trailingSpaceStripped: true))
+        XCTAssertFalse(AIInferenceEngine.isValidAfterStrippedSpace("ик", trailingSpaceStripped: true))
+        XCTAssertFalse(AIInferenceEngine.isValidAfterStrippedSpace("", trailingSpaceStripped: true))
+        XCTAssertTrue(AIInferenceEngine.isValidAfterStrippedSpace("ик", trailingSpaceStripped: false))
+    }
 }

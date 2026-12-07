@@ -7,9 +7,20 @@ final class LoRAAdapterManagerTests: XCTestCase {
     func testBuiltInAdapters() {
         let manager = LoRAAdapterManager.shared
         XCTAssertFalse(manager.builtInAdapters.isEmpty)
+        XCTAssertEqual(manager.builtInAdapters.first?.id, "natural")
         XCTAssertTrue(manager.builtInAdapters.contains(where: { $0.id == "engineering" }))
         XCTAssertTrue(manager.builtInAdapters.contains(where: { $0.id == "legal" }))
         XCTAssertTrue(manager.builtInAdapters.contains(where: { $0.id == "casual" }))
+    }
+
+    func testNaturalDefaultPersonaReturnsNil() {
+        let manager = LoRAAdapterManager.shared
+        let prev = manager.activeAdapterId
+        defer { manager.activeAdapterId = prev }
+
+        manager.activeAdapterId = "natural"
+        XCTAssertNil(manager.personaPrompt(for: true))
+        XCTAssertNil(manager.personaPrompt(for: false))
     }
 
     func testPersonaPromptGeneration() {
@@ -53,5 +64,6 @@ final class LoRAAdapterManagerTests: XCTestCase {
 
         manager.removeCustomAdapter(id: "medical_test")
         XCTAssertFalse(manager.allAdapters.contains(where: { $0.id == "medical_test" }))
+        XCTAssertEqual(manager.activeAdapterId, "natural")
     }
 }

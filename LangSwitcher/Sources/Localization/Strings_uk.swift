@@ -719,6 +719,8 @@ Dopishi потребує дозволу на Доступність для зч�
         "ai.ramGuide.badge.8gb":                 "8 ГБ",
         "ai.ramGuide.badge.16gb":                "16 ГБ",
         "ai.ramGuide.badge.24gb":                "24+ ГБ",
+        "ai.persona.natural.name":               "Природний (за замовчуванням)",
+        "ai.persona.natural.desc":               "Природно підлаштовується під ваш поточний текст без нав'язування вузького стилю.",
         "ai.persona.engineering.name":           "Розробка ПЗ",
         "ai.persona.engineering.desc":           "Стиль: Розробка ПЗ. Надавай перевагу точним технічним термінам, іменам функцій, Markdown, Git-комітам і лаконічним фразам без зайвої води.",
         "ai.persona.executive.name":             "Ділове листування",

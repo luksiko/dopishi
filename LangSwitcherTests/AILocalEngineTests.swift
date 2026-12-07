@@ -381,5 +381,61 @@ final class AILocalEngineTests: XCTestCase {
         )
         XCTAssertTrue([0, 1, 2].contains(sampledWithNanRandom))
     }
+
+    // MARK: - Stage 1 Quality Gate Tests
+
+    func testTokenProbabilityMatchesFullVocabSoftmax() {
+        let logits: [Float] = [2.0, 2.0, 0.0]
+        let p0 = VectorizedSampler.tokenProbability(logits: logits, token: 0)
+        let p2 = VectorizedSampler.tokenProbability(logits: logits, token: 2)
+        let e2 = exp(2.0)
+        let sum = e2 + e2 + 1.0
+        XCTAssertEqual(p0, Float(e2 / sum), accuracy: 0.001)
+        XCTAssertEqual(p2, Float(1.0 / sum), accuracy: 0.001)
+        XCTAssertEqual(VectorizedSampler.tokenProbability(logits: logits, token: -1), 0)
+        XCTAssertEqual(VectorizedSampler.tokenProbability(logits: logits, token: 99), 0)
+        XCTAssertEqual(VectorizedSampler.tokenProbability(logits: [Float.nan, 1.0], token: 0), 0)
+    }
+
+    func testSampleWithProbabilityPredicateFiltersAndReturnsFullProb() {
+        // Token 0 has highest logit (5.0), token 1 has lower logit (3.0), token 2 has (1.0)
+        let logits: [Float] = [5.0, 3.0, 1.0]
+        // Predicate rejects token 0 (e.g., non-space token) and allows tokens 1 and 2
+        let decision = VectorizedSampler.sampleWithProbability(
+            logits: logits,
+            temperature: 0.0,
+            topK: 10,
+            allowedPredicate: { $0 != 0 }
+        )
+        XCTAssertNotNil(decision)
+        XCTAssertEqual(decision?.token, 1)
+        // Probability must reflect full vocab softmax (exp(3) / (exp(5)+exp(3)+exp(1)))
+        let expectedProb = VectorizedSampler.tokenProbability(logits: logits, token: 1)
+        XCTAssertEqual(decision?.probability ?? -1, expectedProb, accuracy: 0.0001)
+        XCTAssertLessThan(decision?.probability ?? 1.0, 0.2)
+
+        // When no token satisfies predicate, returns nil so caller can abstain
+        let noMatch = VectorizedSampler.sampleWithProbability(
+            logits: logits,
+            temperature: 0.2,
+            topK: 10,
+            allowedPredicate: { _ in false }
+        )
+        XCTAssertNil(noMatch)
+    }
+
+    func testIsPurelyNumericToken() {
+        XCTAssertTrue(AILocalEngine.isPurelyNumericToken(" 1"))
+        XCTAssertTrue(AILocalEngine.isPurelyNumericToken("2024"))
+        XCTAssertTrue(AILocalEngine.isPurelyNumericToken(" 1."))
+        XCTAssertTrue(AILocalEngine.isPurelyNumericToken("12:30"))
+        XCTAssertTrue(AILocalEngine.isPurelyNumericToken(" 3-4"))
+
+        XCTAssertFalse(AILocalEngine.isPurelyNumericToken(" привет"))
+        XCTAssertFalse(AILocalEngine.isPurelyNumericToken("v2"))
+        XCTAssertFalse(AILocalEngine.isPurelyNumericToken("2fa"))
+        XCTAssertFalse(AILocalEngine.isPurelyNumericToken("   "))
+        XCTAssertFalse(AILocalEngine.isPurelyNumericToken("..."))
+    }
 }
 

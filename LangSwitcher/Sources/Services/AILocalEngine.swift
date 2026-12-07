@@ -17,6 +17,16 @@ public struct VectorizedSampler {
         }
     }
 
+    public struct SampleDecision: Equatable {
+        public let token: llama_token
+        public let probability: Float
+
+        public init(token: llama_token, probability: Float) {
+            self.token = token
+            self.probability = probability
+        }
+    }
+
     @inline(__always)
     private static func siftDown(_ heap: inout [Candidate], _ index: Int, _ count: Int) {
         var idx = index
@@ -199,7 +209,154 @@ public struct VectorizedSampler {
         return candidates[cutoff - 1].token
     }
 
+    /// Computes exact softmax probability of a token across all logits using numerically stable -maxLogit shift.
+    public static func tokenProbability(
+        logits: UnsafePointer<Float>,
+        count: Int,
+        token: llama_token
+    ) -> Float {
+        let idx = Int(token)
+        guard count > 0, idx >= 0, idx < count else { return 0 }
+        let targetLogit = logits[idx]
+        guard targetLogit.isFinite else { return 0 }
+
+        var maxVal: Float = -Float.infinity
+        for i in 0..<count {
+            let val = logits[i]
+            if val.isFinite && val > maxVal {
+                maxVal = val
+            }
+        }
+        guard maxVal.isFinite else { return 0 }
+
+        var sumExp: Double = 0
+        for i in 0..<count {
+            let val = logits[i]
+            if val.isFinite {
+                let diff = Double(val - maxVal)
+                if diff > -80.0 {
+                    sumExp += exp(diff)
+                }
+            }
+        }
+        guard sumExp > 0, sumExp.isFinite else { return 0 }
+
+        let targetExp = exp(Double(targetLogit - maxVal))
+        return Float(targetExp / sumExp)
+    }
+
+    /// Samples a token (optionally constrained by an allowed-token predicate) and returns its full-vocab probability.
+    public static func sampleWithProbability(
+        logits: UnsafePointer<Float>,
+        count: Int,
+        temperature: Float = 0.2,
+        topK: Int = 40,
+        topP: Float = 0.9,
+        allowedPredicate: ((llama_token) -> Bool)? = nil,
+        randomValue: Float? = nil
+    ) -> SampleDecision? {
+        guard count > 0 else { return nil }
+
+        guard let allowedPredicate else {
+            let tok = sample(
+                logits: logits,
+                count: count,
+                temperature: temperature,
+                topK: topK,
+                topP: topP,
+                randomValue: randomValue
+            )
+            let prob = tokenProbability(logits: logits, count: count, token: tok)
+            return SampleDecision(token: tok, probability: prob)
+        }
+
+        let candidates = topKCandidates(logits: logits, count: count, k: max(topK, 64))
+        let filtered = candidates.filter { allowedPredicate($0.token) }
+        guard !filtered.isEmpty else { return nil }
+
+        let pickedToken: llama_token
+        if temperature <= 0.05 || temperature.isNaN || topK <= 1 || filtered.count == 1 {
+            pickedToken = filtered[0].token
+        } else {
+            let probs = computeSoftmax(candidates: filtered, temperature: temperature)
+
+            var cutoff = filtered.count
+            let effectiveTopP = (topP.isNaN || topP <= 0.0) ? 0.0 : min(1.0, topP)
+            if effectiveTopP < 1.0 {
+                var cumProb: Float = 0
+                for i in 0..<filtered.count {
+                    cumProb += probs[i]
+                    if cumProb >= effectiveTopP {
+                        cutoff = i + 1
+                        break
+                    }
+                }
+            }
+
+            if cutoff <= 1 {
+                pickedToken = filtered[0].token
+            } else {
+                var activeSum: Float = 0
+                vDSP_sve(probs, 1, &activeSum, vDSP_Length(cutoff))
+                if activeSum <= 0 || activeSum.isNaN {
+                    pickedToken = filtered[0].token
+                } else {
+                    let rawR: Float
+                    if let r = randomValue, !r.isNaN {
+                        rawR = max(0.0, min(1.0, r))
+                    } else {
+                        rawR = Float.random(in: 0..<1)
+                    }
+                    let r = rawR * activeSum
+
+                    var acc: Float = 0
+                    var chosen = filtered[cutoff - 1].token
+                    for i in 0..<cutoff {
+                        acc += probs[i]
+                        if acc >= r {
+                            chosen = filtered[i].token
+                            break
+                        }
+                    }
+                    pickedToken = chosen
+                }
+            }
+        }
+
+        let fullProb = tokenProbability(logits: logits, count: count, token: pickedToken)
+        return SampleDecision(token: pickedToken, probability: fullProb)
+    }
+
     // Convenience overloads for Swift arrays
+    public static func tokenProbability(logits: [Float], token: llama_token) -> Float {
+        logits.withUnsafeBufferPointer { buf in
+            guard let base = buf.baseAddress, !buf.isEmpty else { return 0 }
+            return tokenProbability(logits: base, count: buf.count, token: token)
+        }
+    }
+
+    public static func sampleWithProbability(
+        logits: [Float],
+        temperature: Float = 0.2,
+        topK: Int = 40,
+        topP: Float = 0.9,
+        allowedPredicate: ((llama_token) -> Bool)? = nil,
+        randomValue: Float? = nil
+    ) -> SampleDecision? {
+        logits.withUnsafeBufferPointer { buf in
+            guard let base = buf.baseAddress, !buf.isEmpty else { return nil }
+            return sampleWithProbability(
+                logits: base,
+                count: buf.count,
+                temperature: temperature,
+                topK: topK,
+                topP: topP,
+                allowedPredicate: allowedPredicate,
+                randomValue: randomValue
+            )
+        }
+    }
+
     public static func sampleGreedy(logits: [Float]) -> llama_token {
         logits.withUnsafeBufferPointer { buf in
             guard let base = buf.baseAddress, !buf.isEmpty else { return 0 }
@@ -445,6 +602,65 @@ public actor AILocalEngine {
         }
     }
 
+    /// Samples a token with its full-vocabulary softmax probability and optional allowed-token predicate.
+    public func sampleTokenWithProbability(
+        temperature: Float = 0.2,
+        topK: Int = 40,
+        topP: Float = 0.9,
+        repeatPenalty: Float = 1.08,
+        recentTokens: [llama_token] = [],
+        allowedPredicate: ((llama_token) -> Bool)? = nil
+    ) -> VectorizedSampler.SampleDecision? {
+        guard let ctx = context, let v = vocab else { return nil }
+        guard let logitsPtr = llama_get_logits_ith(ctx, -1) else { return nil }
+        let vocabSize = Int(llama_vocab_n_tokens(v))
+        guard vocabSize > 0 else { return nil }
+
+        var savedLogits: [(Int, Float)] = []
+        if repeatPenalty > 1.0 && !repeatPenalty.isNaN && !repeatPenalty.isInfinite && !recentTokens.isEmpty {
+            savedLogits.reserveCapacity(min(recentTokens.count, 64))
+            var seen = Set<llama_token>()
+            for tok in recentTokens.suffix(64) {
+                guard seen.insert(tok).inserted else { continue }
+                let idx = Int(tok)
+                guard idx >= 0 && idx < vocabSize else { continue }
+                let original = logitsPtr[idx]
+                savedLogits.append((idx, original))
+                logitsPtr[idx] = original > 0 ? original / repeatPenalty : original * repeatPenalty
+            }
+        }
+        defer {
+            for (idx, original) in savedLogits {
+                logitsPtr[idx] = original
+            }
+        }
+
+        return VectorizedSampler.sampleWithProbability(
+            logits: logitsPtr,
+            count: vocabSize,
+            temperature: temperature,
+            topK: topK,
+            topP: topP,
+            allowedPredicate: allowedPredicate
+        )
+    }
+
+    /// Returns true if the token piece consists exclusively of digits and numeric separators (at least one digit).
+    public nonisolated static func isPurelyNumericToken(_ piece: String) -> Bool {
+        let trimmed = piece.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let numericPunctuation: Set<Character> = [".", ",", ":", "-", "/"]
+        var hasDigit = false
+        for char in trimmed {
+            if char.isNumber {
+                hasDigit = true
+            } else if !numericPunctuation.contains(char) {
+                return false
+            }
+        }
+        return hasDigit
+    }
+
     /// Unload model and free all C/Metal memory buffers.
     public func unload() {
         if let b = batch {
@@ -563,8 +779,11 @@ public actor AILocalEngine {
         prompt: String,
         maxTokens: Int = 16,
         temperature: Float = 0.2,
-        stopSequences: [String] = ["<|im_end|>", "<|endoftext|>", "<|im_start|>", "<eos>", "<|eot_id|>", "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>", "<|file_separator|>", "\n"],
+        stopSequences: [String] = ["<|im_end|>", "<|endoftext|>", "<|im_start|>", "<end_of_turn>", "<start_of_turn>", "<|turn>", "<turn|>", "<eos>", "<|eot_id|>", "<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>", "<|file_separator|>", "\n"],
         stopAtWordBoundary: Bool = false,
+        requireLeadingSpace: Bool = false,
+        minFirstTokenProbability: Float = 0.0,
+        minNumericFirstTokenProbability: Float = 0.0,
         isWarmup: Bool = false,
         onToken: (@Sendable (String) -> Void)? = nil
     ) throws -> String {
@@ -641,21 +860,50 @@ public actor AILocalEngine {
         var accumulatedBytes: [UInt8] = []
         var accumulatedText = ""
         var decodedStep = 0
-        var recentTokens: [llama_token] = Array(promptTokens.suffix(64))
+        // Penalize only newly generated tokens so prompt vocabulary/numbers are not distorted
+        var recentTokens: [llama_token] = []
 
         for step in 0..<maxTokens {
             if Task.isCancelled {
                 break
             }
 
-            guard let nextTok = sampleToken(
-                temperature: temperature,
-                topK: 40,
-                topP: 0.9,
-                repeatPenalty: 1.15,
-                recentTokens: recentTokens
-            ) else {
-                break
+            let nextTok: llama_token
+            if step == 0 && !isWarmup {
+                let predicate: ((llama_token) -> Bool)? = requireLeadingSpace ? { tok in
+                    guard !llama_vocab_is_eog(v, tok) else { return false }
+                    let p = self.tokenToPiece(token: tok)
+                    return p.hasPrefix(" ") || p.hasPrefix("\t")
+                } : nil
+                guard let decision = sampleTokenWithProbability(
+                    temperature: temperature,
+                    topK: 40,
+                    topP: 0.9,
+                    repeatPenalty: 1.08,
+                    recentTokens: recentTokens,
+                    allowedPredicate: predicate
+                ) else {
+                    break
+                }
+                let piece = tokenToPiece(token: decision.token)
+                if minNumericFirstTokenProbability > 0 && Self.isPurelyNumericToken(piece) && decision.probability < minNumericFirstTokenProbability {
+                    break
+                }
+                if minFirstTokenProbability > 0 && decision.probability < minFirstTokenProbability {
+                    break
+                }
+                nextTok = decision.token
+            } else {
+                guard let sampled = sampleToken(
+                    temperature: temperature,
+                    topK: 40,
+                    topP: 0.9,
+                    repeatPenalty: 1.08,
+                    recentTokens: recentTokens
+                ) else {
+                    break
+                }
+                nextTok = sampled
             }
 
             if llama_vocab_is_eog(v, nextTok) {

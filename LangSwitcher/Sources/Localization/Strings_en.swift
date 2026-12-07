@@ -720,6 +720,8 @@ Also check: Privacy & Security → Input Monitoring — Dopishi may need to be l
         "ai.ramGuide.badge.8gb":                 "8 GB",
         "ai.ramGuide.badge.16gb":                "16 GB",
         "ai.ramGuide.badge.24gb":                "24+ GB",
+        "ai.persona.natural.name":               "Natural (Default)",
+        "ai.persona.natural.desc":               "Adapts naturally to your current text without forcing a specific domain style.",
         "ai.persona.engineering.name":           "Software Engineering",
         "ai.persona.engineering.desc":           "Style: Software Engineering. Prefer technical precision, code identifiers, Markdown syntax, Git conventions, and concise expressions without filler.",
         "ai.persona.executive.name":             "Executive & Business",
