@@ -125,6 +125,9 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         return linkedAny
     }
     
+    nonisolated private static let legacyMigrationLock = NSLock()
+    nonisolated(unsafe) private static var didAttemptLegacyDirMigration = false
+
     nonisolated var modelsDirectoryURL: URL {
         if let custom = customModelsDirectory {
             return custom
@@ -132,8 +135,24 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let dir = appSupport.appendingPathComponent("Dopishi/Models", isDirectory: true)
         let legacyDir = appSupport.appendingPathComponent("LangSwitcher/Models", isDirectory: true)
-        if !FileManager.default.fileExists(atPath: dir.path) && FileManager.default.fileExists(atPath: legacyDir.path) {
-            try? FileManager.default.copyItem(at: legacyDir, to: dir)
+        Self.legacyMigrationLock.lock()
+        let shouldMigrate = !Self.didAttemptLegacyDirMigration
+        if shouldMigrate {
+            Self.didAttemptLegacyDirMigration = true
+        }
+        Self.legacyMigrationLock.unlock()
+
+        if shouldMigrate,
+           !FileManager.default.fileExists(atPath: dir.path),
+           FileManager.default.fileExists(atPath: legacyDir.path) {
+            let parent = dir.deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+            // Attempt atomic same-volume rename first; if cross-volume, migrate in background.
+            if (try? FileManager.default.moveItem(at: legacyDir, to: dir)) == nil {
+                DispatchQueue.global(qos: .utility).async {
+                    try? FileManager.default.copyItem(at: legacyDir, to: dir)
+                }
+            }
         }
         return dir
     }
@@ -241,7 +260,9 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
             if model.id == RecommendedAIModel.customModelID {
                 return Self.hasGGUFHeader(at: standardPath) ? standardPath : nil
             }
-            return standardPath
+            if let size = Self.fileSize(at: standardPath), size > 10_000_000 {
+                return standardPath
+            }
         }
         for path in candidatePaths(for: model) {
             if path != standardPath, fileManager.fileExists(atPath: path), Self.hasGGUFHeader(at: path) {
@@ -365,7 +386,9 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         if AIInferenceEngine.shared.currentLoadedModelPath == path {
             AIInferenceEngine.shared.stop()
         }
-        cancelDownload()
+        if activeDownloadingModel?.id == targetModel.id {
+            cancelDownload()
+        }
         let fileManager = FileManager.default
         if fileManager.fileExists(atPath: path) {
             try? fileManager.removeItem(atPath: path)
@@ -388,10 +411,9 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         let fallbackSize = RecommendedAIModel.model(for: modelID).estimatedSizeBytes
         
         Task { @MainActor in
+            guard self.urlSession === session, self.state.isDownloading else { return }
             let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : fallbackSize
             let progress = min(1.0, max(0.0, Double(totalBytesWritten) / Double(expected)))
-            
-            guard self.state.isDownloading else { return }
             self.state = .downloading(progress: progress, bytesWritten: totalBytesWritten, totalBytes: expected)
             
             let now = Date()
@@ -416,26 +438,37 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         let modelID = downloadTask.taskDescription ?? RecommendedAIModel.defaultModelID
         let model = RecommendedAIModel.model(for: modelID)
         let destination = self.modelFileURL(for: model)
+        let httpStatus = (downloadTask.response as? HTTPURLResponse)?.statusCode
+        var validationErrorMessage: String?
+
+        if let status = httpStatus, !(200...299).contains(status) {
+            validationErrorMessage = "HTTP \(status)"
+        } else if !Self.hasGGUFHeader(at: location.path) {
+            validationErrorMessage = "Invalid GGUF model file"
+        }
+
         var moveError: Error?
         let destURL: URL = destination
-        
-        do {
-            if fileManager.fileExists(atPath: destination.path) {
-                try fileManager.removeItem(at: destination)
+        if validationErrorMessage == nil {
+            do {
+                if fileManager.fileExists(atPath: destination.path) {
+                    try fileManager.removeItem(at: destination)
+                }
+                try fileManager.moveItem(at: location, to: destination)
+            } catch {
+                moveError = error
             }
-            try fileManager.moveItem(at: location, to: destination)
-        } catch {
-            moveError = error
         }
         
         session.finishTasksAndInvalidate()
         Task { @MainActor in
+            guard self.urlSession === session else { return }
             self.activeDownloadingModel = nil
             self.downloadTask = nil
-            if self.urlSession === session {
-                self.urlSession = nil
-            }
-            if let error = moveError {
+            self.urlSession = nil
+            if let validationErrorMessage {
+                self.state = .error(message: validationErrorMessage)
+            } else if let error = moveError {
                 self.state = .error(message: error.localizedDescription)
             } else {
                 self.checkExistingModel()
@@ -453,11 +486,10 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         if let error = error {
             session.finishTasksAndInvalidate()
             Task { @MainActor in
+                guard self.urlSession === session else { return }
                 self.activeDownloadingModel = nil
                 self.downloadTask = nil
-                if self.urlSession === session {
-                    self.urlSession = nil
-                }
+                self.urlSession = nil
                 let nsError = error as NSError
                 if nsError.code != NSURLErrorCancelled {
                     self.state = .error(message: error.localizedDescription)

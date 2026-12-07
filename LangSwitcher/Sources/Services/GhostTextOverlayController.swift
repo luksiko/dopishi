@@ -166,9 +166,11 @@ final class GhostTextOverlayController: NSObject {
         let caretBaseline = caret.midY - fontCenter
 
         // Ensure within screen visible frame
-        let screen = NSScreen.screens.first { s in
-            s.frame.intersects(caret)
-        } ?? NSScreen.main ?? NSScreen.screens.first ?? NSScreen()
+        guard let screen = NSScreen.screens.first(where: { $0.frame.intersects(caret) })
+            ?? NSScreen.main ?? NSScreen.screens.first else {
+            hide()
+            return
+        }
 
         let vf = screen.visibleFrame
         let availableWidth = maxAllowedWidth(forOriginX: caret.maxX, anchor: caret, fieldRect: effectiveField)
@@ -204,8 +206,10 @@ final class GhostTextOverlayController: NSObject {
     }
 
     private func maxAllowedWidth(forOriginX originX: CGFloat, anchor: CGRect, fieldRect: CGRect?) -> CGFloat {
-        let screen = NSScreen.screens.first { $0.frame.intersects(anchor) }
-            ?? NSScreen.main ?? NSScreen.screens.first ?? NSScreen()
+        guard let screen = NSScreen.screens.first(where: { $0.frame.intersects(anchor) })
+            ?? NSScreen.main ?? NSScreen.screens.first else {
+            return 0
+        }
         var maxX = screen.visibleFrame.maxX - 2
         if let f = fieldRect {
             maxX = min(maxX, f.maxX - 4)

@@ -12,6 +12,9 @@ final class SmartRepliesController: NSObject {
     private var panel: NSPanel?
     private var hostingView: NSHostingView<AnyView>?
     private let accessibilityService: AccessibilityService
+    private var appSwitchObserver: Any?
+    private var globalMouseMonitor: Any?
+    private var localMouseMonitor: Any?
 
     private(set) var activeReplies: [SmartRepliesEngine.ReplyCandidate] = []
     private(set) var selectedIndex: Int = 0
@@ -23,6 +26,18 @@ final class SmartRepliesController: NSObject {
     init(accessibilityService: AccessibilityService = AccessibilityService()) {
         self.accessibilityService = accessibilityService
         super.init()
+    }
+
+    deinit {
+        if let appSwitchObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appSwitchObserver)
+        }
+        if let globalMouseMonitor {
+            NSEvent.removeMonitor(globalMouseMonitor)
+        }
+        if let localMouseMonitor {
+            NSEvent.removeMonitor(localMouseMonitor)
+        }
     }
 
     func show(replies: [SmartRepliesEngine.ReplyCandidate], anchor: CGRect) {
@@ -92,6 +107,52 @@ final class SmartRepliesController: NSObject {
 
         panel?.setFrame(NSRect(x: panelX, y: panelY, width: fittingSize.width, height: fittingSize.height), display: true)
         panel?.orderFrontRegardless()
+        installDismissMonitors()
+    }
+
+    private func installDismissMonitors() {
+        if appSwitchObserver == nil {
+            appSwitchObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.hide()
+                }
+            }
+        }
+        if globalMouseMonitor == nil {
+            globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.hide()
+                }
+            }
+        }
+        if localMouseMonitor == nil {
+            localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                guard let self else { return event }
+                if let p = self.panel, p.isVisible, event.window !== p {
+                    self.hide()
+                }
+                return event
+            }
+        }
+    }
+
+    private func removeDismissMonitors() {
+        if let appSwitchObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appSwitchObserver)
+            self.appSwitchObserver = nil
+        }
+        if let globalMouseMonitor {
+            NSEvent.removeMonitor(globalMouseMonitor)
+            self.globalMouseMonitor = nil
+        }
+        if let localMouseMonitor {
+            NSEvent.removeMonitor(localMouseMonitor)
+            self.localMouseMonitor = nil
+        }
     }
 
     func cycleNext(anchor: CGRect) {
@@ -130,6 +191,7 @@ final class SmartRepliesController: NSObject {
     func hide() {
         generationTask?.cancel()
         generationTask = nil
+        removeDismissMonitors()
         panel?.orderOut(nil)
         activeReplies = []
         selectedIndex = 0
@@ -137,15 +199,28 @@ final class SmartRepliesController: NSObject {
 
     func triggerSmartReplies() {
         generationTask?.cancel()
-        let caret = accessibilityService.caretScreenRect() ?? CGRect(x: 200, y: 500, width: 2, height: 16)
+        let initialCaret = accessibilityService.caretScreenRect()
         generationTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            let screenResult = await ScreenContextService.shared.extractScreenContextAsync()
-            guard !Task.isCancelled else { return }
-            let promptContext = screenResult?.messages.last ?? screenResult?.formattedContext ?? ""
+            guard let screenResult = await ScreenContextService.shared.extractScreenContextAsync(),
+                  !Task.isCancelled else {
+                return
+            }
+            let promptContext = screenResult.messages.last ?? screenResult.formattedContext
+            guard !promptContext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return
+            }
+            let anchor: CGRect
+            if let caret = initialCaret ?? self.accessibilityService.caretScreenRect() {
+                anchor = caret
+            } else if let vf = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {
+                anchor = CGRect(x: vf.midX - 190, y: vf.midY, width: 2, height: 16)
+            } else {
+                return
+            }
             let replies = SmartRepliesEngine.generateReplies(for: promptContext)
             guard !Task.isCancelled else { return }
-            self.show(replies: replies, anchor: caret)
+            self.show(replies: replies, anchor: anchor)
         }
     }
 }

@@ -745,7 +745,12 @@ final class ScreenContextService: ObservableObject {
         }
 
         let appName = app.localizedName ?? bundleID
-        let cacheKey = "\(app.processIdentifier):\(focusedElement.map { CFHash($0) } ?? 0)"
+        let cacheKey = Self.makeCacheKey(
+            pid: app.processIdentifier,
+            focusedElement: focusedElement,
+            maxCharacters: maxCharacters,
+            maxMessages: maxMessages
+        )
         if let entry = cache, entry.key == cacheKey, Date().timeIntervalSince(entry.timestamp) < Self.cacheTTL {
             return entry.result
         }
@@ -792,7 +797,12 @@ final class ScreenContextService: ObservableObject {
 
         let pid = app.processIdentifier
         let appName = app.localizedName ?? bundleID
-        let cacheKey = "\(pid):\(focusedElement.map { CFHash($0) } ?? 0)"
+        let cacheKey = Self.makeCacheKey(
+            pid: pid,
+            focusedElement: focusedElement,
+            maxCharacters: maxCharacters,
+            maxMessages: maxMessages
+        )
         if let entry = cache, entry.key == cacheKey, Date().timeIntervalSince(entry.timestamp) < Self.cacheTTL {
             return entry.result
         }
@@ -857,6 +867,29 @@ final class ScreenContextService: ObservableObject {
         case timedOut
     }
 
+    nonisolated private static func makeCacheKey(
+        pid: pid_t,
+        focusedElement: AXUIElement?,
+        maxCharacters: Int,
+        maxMessages: Int
+    ) -> String {
+        let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appEl, 0.02)
+        var winRef: CFTypeRef?
+        var titleHash = 0
+        if AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute as CFString, &winRef) == .success,
+           let winRef, CFGetTypeID(winRef) == AXUIElementGetTypeID() {
+            let win = winRef as! AXUIElement
+            AXUIElementSetMessagingTimeout(win, 0.02)
+            var titleRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(win, kAXTitleAttribute as CFString, &titleRef) == .success,
+               let title = titleRef as? String {
+                titleHash = title.hashValue
+            }
+        }
+        return "\(pid):\(focusedElement.map { CFHash($0) } ?? 0):\(titleHash):\(maxCharacters):\(maxMessages)"
+    }
+
     // MARK: - Background Traversal Engine
 
     nonisolated static func performExtraction(
@@ -868,6 +901,7 @@ final class ScreenContextService: ObservableObject {
         maxMessages: Int = defaultMaxMessages,
         allowVisionOCR: Bool = true
     ) -> ScreenContextResult? {
+        let deadline = ProcessInfo.processInfo.systemUptime + maxTimeBudgetSeconds
         let appElement = AXUIElementCreateApplication(pid)
         // Bound individual IPC messages to 50ms so an unresponsive app never hangs LangSwitcher
         AXUIElementSetMessagingTimeout(appElement, 0.05)
@@ -884,6 +918,7 @@ final class ScreenContextService: ObservableObject {
             }
         }
 
+        guard !Task.isCancelled, ProcessInfo.processInfo.systemUptime < deadline else { return nil }
         guard let windowRef, CFGetTypeID(windowRef) == AXUIElementGetTypeID() else { return nil }
         let window = windowRef as! AXUIElement
         AXUIElementSetMessagingTimeout(window, 0.05)
@@ -898,7 +933,8 @@ final class ScreenContextService: ObservableObject {
 
         // Extract web domain if app is a browser
         var webDomain: String?
-        if BrowserDomainExtractor.isBrowser(bundleID: bundleID) {
+        if BrowserDomainExtractor.isBrowser(bundleID: bundleID),
+           !Task.isCancelled, ProcessInfo.processInfo.systemUptime < deadline {
             webDomain = BrowserDomainExtractor.shared.extractDomain(
                 pid: pid,
                 bundleID: bundleID,
@@ -906,6 +942,8 @@ final class ScreenContextService: ObservableObject {
                 window: window
             )
         }
+
+        guard !Task.isCancelled, ProcessInfo.processInfo.systemUptime < deadline else { return nil }
 
         // Determine focused element rect if available
         var focusedRect: CGRect?
@@ -924,28 +962,35 @@ final class ScreenContextService: ObservableObject {
         var traversalRoot: AXUIElement = window
         var isInsideConversationPane = false
 
-        if let focused = focusedElement, let bottomUp = findBottomUpMessageContainer(from: focused, focusedRect: focusedRect) {
-            traversalRoot = bottomUp
-            isInsideConversationPane = true
-        } else if let focused = focusedElement, let webArea = findWebAreaAncestor(of: focused) {
-            if let main = findMainConversationContainer(in: webArea) {
-                traversalRoot = main
+        if ProcessInfo.processInfo.systemUptime < deadline && !Task.isCancelled {
+            if let focused = focusedElement, let bottomUp = findBottomUpMessageContainer(from: focused, focusedRect: focusedRect) {
+                traversalRoot = bottomUp
                 isInsideConversationPane = true
-            } else {
-                traversalRoot = webArea
-            }
-        } else if let webArea = findWebAreaInWindow(window) {
-            if let main = findMainConversationContainer(in: webArea) {
-                traversalRoot = main
+            } else if ProcessInfo.processInfo.systemUptime < deadline && !Task.isCancelled,
+                      let focused = focusedElement, let webArea = findWebAreaAncestor(of: focused) {
+                if let main = findMainConversationContainer(in: webArea) {
+                    traversalRoot = main
+                    isInsideConversationPane = true
+                } else {
+                    traversalRoot = webArea
+                }
+            } else if ProcessInfo.processInfo.systemUptime < deadline && !Task.isCancelled,
+                      let webArea = findWebAreaInWindow(window) {
+                if let main = findMainConversationContainer(in: webArea) {
+                    traversalRoot = main
+                    isInsideConversationPane = true
+                } else {
+                    traversalRoot = webArea
+                }
+            } else if ProcessInfo.processInfo.systemUptime < deadline && !Task.isCancelled,
+                      let focused = focusedElement, let f = focusedRect, isChat,
+                      let chatAncestor = findChatColumnAncestor(of: focused, focusedRect: f) {
+                traversalRoot = chatAncestor
                 isInsideConversationPane = true
-            } else {
-                traversalRoot = webArea
             }
-        } else if let focused = focusedElement, let f = focusedRect, isChat,
-                  let chatAncestor = findChatColumnAncestor(of: focused, focusedRect: f) {
-            traversalRoot = chatAncestor
-            isInsideConversationPane = true
         }
+
+        guard !Task.isCancelled, ProcessInfo.processInfo.systemUptime < deadline else { return nil }
 
         if isChat && focusedRect == nil && !isInsideConversationPane {
             return nil
@@ -976,10 +1021,8 @@ final class ScreenContextService: ObservableObject {
             }
         }
 
-        let deadline = ProcessInfo.processInfo.systemUptime + maxTimeBudgetSeconds
         var visitedCount = 0
         var collectedItems: [(text: String, y: CGFloat, x: CGFloat, speaker: Speaker)] = []
-        var activeSpeaker: Speaker = .neutral
 
         // Compute column bounds for conversation text
         var columnMinX: CGFloat = 0
@@ -1010,15 +1053,15 @@ final class ScreenContextService: ObservableObject {
         }
 
         // Breadth-First traversal of content elements using index cursor
-        var queue: [(element: AXUIElement, depth: Int)] = [(traversalRoot, 0)]
+        var queue: [(element: AXUIElement, depth: Int, inheritedSpeaker: Speaker)] = [(traversalRoot, 0, .neutral)]
         var head = 0
 
         while head < queue.count && visitedCount < maxVisitedElements {
-            if ProcessInfo.processInfo.systemUptime >= deadline {
+            if Task.isCancelled || ProcessInfo.processInfo.systemUptime >= deadline {
                 break
             }
 
-            let (element, depth) = queue[head]
+            let (element, depth, inheritedSpeaker) = queue[head]
             head += 1
             visitedCount += 1
 
@@ -1041,7 +1084,7 @@ final class ScreenContextService: ObservableObject {
                 }
             }
 
-            // Track explicit speaker headings (ChatGPT, Claude, web chats, forum quotes)
+            // Track explicit speaker headings (ChatGPT, Claude, web chats, forum quotes) per subtree
             var valHRef: CFTypeRef?
             var descHRef: CFTypeRef?
             var titleHRef: CFTypeRef?
@@ -1054,13 +1097,14 @@ final class ScreenContextService: ObservableObject {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .lowercased()
 
+            var nodeSpeaker = inheritedSpeaker
             if headerText.contains("вы сказали") || headerText.contains("you said") || headerText.hasPrefix("вы:") || headerText.hasPrefix("you:") {
-                activeSpeaker = .outgoing
+                nodeSpeaker = .outgoing
             } else if headerText.contains("сказал:") || headerText.contains("said:") ||
                       headerText.contains("chatgpt") || headerText.contains("claude") ||
                       headerText.contains("assistant") || headerText.hasPrefix("цитата:") ||
                       headerText.hasPrefix("quote:") {
-                activeSpeaker = .incoming
+                nodeSpeaker = .incoming
             }
 
             if textRoles.contains(role) {
@@ -1092,7 +1136,7 @@ final class ScreenContextService: ObservableObject {
                     if acceptSpatial {
                         let yPos = frame?.origin.y ?? CGFloat(visitedCount)
                         let xPos = frame?.origin.x ?? 0
-                        var speaker = activeSpeaker
+                        var speaker = nodeSpeaker
                         if speaker == .neutral {
                             speaker = detectSpeaker(elementFrame: frame, columnMinX: columnMinX, columnMaxX: columnMaxX)
                         }
@@ -1111,7 +1155,7 @@ final class ScreenContextService: ObservableObject {
                     // For conversation containers, reverse top-level children so newest messages (at bottom) are visited first
                     let orderedChildren = (isInsideConversationPane && depth <= 2) ? Array(children.reversed()) : children
                     for child in orderedChildren {
-                        queue.append((child, depth + 1))
+                        queue.append((child, depth + 1, nodeSpeaker))
                     }
                 }
             }
@@ -1145,7 +1189,8 @@ final class ScreenContextService: ObservableObject {
             appName: appName,
             windowTitle: windowTitle,
             webDomain: webDomain,
-            maxMessages: maxMessages
+            maxMessages: maxMessages,
+            pid: pid
         ) ?? axResult
     }
 
@@ -1186,11 +1231,40 @@ final class ScreenContextService: ObservableObject {
             appName: appName,
             windowTitle: windowTitle,
             webDomain: fallbackWebDomain,
-            maxMessages: maxMessages
+            maxMessages: maxMessages,
+            pid: pid
         )
     }
 
     // MARK: - Apple Vision OCR Engine
+
+    nonisolated private static func resolveWindowID(pid: pid_t, windowFrame: CGRect?) -> CGWindowID? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        var bestID: CGWindowID?
+        var bestOverlap: CGFloat = -1
+        for info in list {
+            guard let ownerPID = info[kCGWindowOwnerPID as String] as? pid_t, ownerPID == pid,
+                  let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
+                  let windowNumber = info[kCGWindowNumber as String] as? CGWindowID else {
+                continue
+            }
+            if let wf = windowFrame,
+               let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+               let bounds = CGRect(dictionaryRepresentation: boundsDict) {
+                let intersection = bounds.intersection(wf)
+                let area = intersection.isNull ? 0 : intersection.width * intersection.height
+                if area > bestOverlap {
+                    bestOverlap = area
+                    bestID = windowNumber
+                }
+            } else if bestID == nil {
+                bestID = windowNumber
+            }
+        }
+        return bestID
+    }
 
     nonisolated static func performVisionOCR(
         windowFrame: CGRect?,
@@ -1199,18 +1273,26 @@ final class ScreenContextService: ObservableObject {
         appName: String,
         windowTitle: String?,
         webDomain: String?,
-        maxMessages: Int = defaultMaxMessages
+        maxMessages: Int = defaultMaxMessages,
+        pid: pid_t? = nil
     ) -> ScreenContextResult? {
         guard CGPreflightScreenCaptureAccess() else { return nil }
 
-        // Determine screenshot region
+        // Determine screenshot region in Quartz global display coordinates (supporting multi-monitor negative origins)
         let targetRect: CGRect
-        if let f = focusedRect, f.origin.y > 60 {
-            // Region above the typing field where chat messages reside
-            let topY = max(0, f.origin.y - 450)
+        if let f = focusedRect, f.height > 0 {
+            var displayID = CGMainDisplayID()
+            var count: UInt32 = 0
+            if CGGetDisplaysWithPoint(CGPoint(x: f.midX, y: f.midY), 1, &displayID, &count) != .success || count == 0 {
+                displayID = CGMainDisplayID()
+            }
+            let displayBounds = CGDisplayBounds(displayID)
+            let topY = max(displayBounds.minY, f.origin.y - 450)
             let height = f.origin.y - topY
-            let width = max(500.0, f.width + 120.0)
-            let originX = max(0, f.origin.x - 40.0)
+            guard height > 20 else { return nil }
+            let originX = max(displayBounds.minX, f.origin.x - 40.0)
+            let width = min(displayBounds.maxX - originX, max(500.0, f.width + 120.0))
+            guard width > 40 else { return nil }
             targetRect = CGRect(x: originX, y: topY, width: width, height: height)
         } else if let w = windowFrame, w.width > 100, w.height > 100 {
             targetRect = w
@@ -1218,12 +1300,24 @@ final class ScreenContextService: ObservableObject {
             return nil
         }
 
-        guard let image = CGWindowListCreateImage(
-            targetRect,
-            .optionOnScreenOnly,
-            kCGNullWindowID,
-            [.bestResolution, .nominalResolution]
-        ) else {
+        let cgImage: CGImage?
+        if let pid {
+            guard let windowID = resolveWindowID(pid: pid, windowFrame: windowFrame) else { return nil }
+            cgImage = CGWindowListCreateImage(
+                targetRect,
+                .optionIncludingWindow,
+                windowID,
+                [.bestResolution, .nominalResolution]
+            )
+        } else {
+            cgImage = CGWindowListCreateImage(
+                targetRect,
+                .optionOnScreenOnly,
+                kCGNullWindowID,
+                [.bestResolution, .nominalResolution]
+            )
+        }
+        guard let image = cgImage else {
             return nil
         }
 

@@ -34,4 +34,14 @@ final class SmartRepliesEngineTests: XCTestCase {
         XCTAssertEqual(replies.count, 3)
         XCTAssertTrue(replies[0].text.contains("taking a look"))
     }
+
+    func testPRSubstringDoesNotFalsePositiveOnOrdinaryWords() {
+        for msg in ["There is a problem with billing", "What is the price for this?", "Update on the project timeline", "See you in April"] {
+            let replies = SmartRepliesEngine.generateReplies(for: msg)
+            XCTAssertFalse(replies[0].text.contains("taking a look"), "Unexpected PR review reply for '\(msg)'")
+        }
+
+        let prReplies = SmartRepliesEngine.generateReplies(for: "Can you merge my PR?")
+        XCTAssertTrue(prReplies[0].text.contains("taking a look"))
+    }
 }

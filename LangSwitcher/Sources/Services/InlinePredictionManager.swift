@@ -42,8 +42,12 @@ public enum InlinePredictionManager {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
         process.arguments = ["write", "-g", "NSAutomaticInlinePredictionEnabled", "-bool", "false"]
-        try? process.run()
-        process.waitUntilExit()
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {
+            NSLog("[LangSwitcher] InlinePredictionManager: failed to run defaults write: %@", error.localizedDescription)
+        }
 
         DistributedNotificationCenter.default().postNotificationName(
             NSNotification.Name("AppleKeyboardsSettingsChangedNotification"),
@@ -67,8 +71,12 @@ public enum InlinePredictionManager {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
         process.arguments = ["write", "-g", "NSAutomaticInlinePredictionEnabled", "-bool", "true"]
-        try? process.run()
-        process.waitUntilExit()
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {
+            NSLog("[LangSwitcher] InlinePredictionManager: failed to run defaults write: %@", error.localizedDescription)
+        }
 
         DistributedNotificationCenter.default().postNotificationName(
             NSNotification.Name("AppleKeyboardsSettingsChangedNotification"),

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // MARK: - AI Inference Engine
 // Manages the embedded local LLM inference process (llama-server) and generates
@@ -85,6 +86,9 @@ final class AIInferenceEngine: ObservableObject {
         if isRunning && isEngineAlive && currentLoadedModelPath == activePath {
             return true
         }
+        if isStarting {
+            return false
+        }
         // Process died, was never started, or model path changed -> restart
         isRunning = false
         terminateExternalProcess()
@@ -100,6 +104,7 @@ final class AIInferenceEngine: ObservableObject {
         }
         
         engineGeneration &+= 1
+        let startGen = engineGeneration
         isStarting = true
         defer { isStarting = false }
         
@@ -108,6 +113,10 @@ final class AIInferenceEngine: ObservableObject {
         // 1. First attempt native in-process Metal inference via AILocalEngine
         do {
             try await AILocalEngine.shared.loadModel(path: modelPath)
+            guard self.engineGeneration == startGen else {
+                await AILocalEngine.shared.unload()
+                return false
+            }
             self.isRunning = true
             self.currentLoadedModelPath = modelPath
             NSLog("[LangSwitcher] AIInferenceEngine: loaded natively via in-process Metal engine: %@", (modelPath as NSString).lastPathComponent)
@@ -116,6 +125,7 @@ final class AIInferenceEngine: ObservableObject {
             }
             return true
         } catch {
+            guard self.engineGeneration == startGen else { return false }
             NSLog("[LangSwitcher] AIInferenceEngine: in-process Metal load failed (%@), attempting fallback to llama-server", error.localizedDescription)
         }
 
@@ -171,7 +181,7 @@ final class AIInferenceEngine: ObservableObject {
             var isHealthy = false
             for _ in 0..<25 {
                 try? await Task.sleep(nanoseconds: 200_000_000) // 200ms
-                if !proc.isRunning {
+                if self.engineGeneration != startGen || !proc.isRunning {
                     break
                 }
                 var request = URLRequest(url: healthURL)
@@ -181,6 +191,11 @@ final class AIInferenceEngine: ObservableObject {
                     isHealthy = true
                     break
                 }
+            }
+
+            guard self.engineGeneration == startGen else {
+                terminateExternalProcess()
+                return false
             }
             
             if isHealthy {
@@ -666,34 +681,43 @@ final class AIInferenceEngine: ObservableObject {
 
             let started = Date()
             let effectiveTemp = LoRAAdapterManager.shared.effectiveTemperature(base: 0.2)
+            let streamCancelled = OSAllocatedUnfairLock(initialState: false)
             do {
-                let generated = try await AILocalEngine.shared.generateContinuation(
-                    prompt: nativePrompt,
-                    maxTokens: Self.predictionTokenBudget(context: context, maxWords: maxWords),
-                    temperature: effectiveTemp,
-                    stopAtWordBoundary: maxWords == 1
-                ) { partial in
-                    var currentRaw = partial
-                    if healsWord, let healed = Self.healedContinuation(currentRaw, wordBuffer: wordBuffer) {
-                        currentRaw = healed
-                    }
-                    if let cleaned = Self.cleanAndTrimContinuation(
-                        raw: currentRaw,
-                        context: context,
-                        wordBuffer: healsWord ? "" : wordBuffer,
-                        maxWords: maxWords,
-                        afterCaret: afterCaret,
-                        screenContext: screenContext,
-                        allowProfanity: allowProfanity
-                    ) {
-                        let formatted = context.last?.isWhitespace == true ? cleaned.trimmingCharacters(in: .whitespaces) : cleaned
-                        if !formatted.isEmpty {
-                            Task { @MainActor in
-                                onToken?(formatted)
+                let generated = try await withTaskCancellationHandler {
+                    try await AILocalEngine.shared.generateContinuation(
+                        prompt: nativePrompt,
+                        maxTokens: Self.predictionTokenBudget(context: context, maxWords: maxWords),
+                        temperature: effectiveTemp,
+                        stopAtWordBoundary: maxWords == 1
+                    ) { partial in
+                        guard !streamCancelled.withLock({ $0 }) else { return }
+                        var currentRaw = partial
+                        if healsWord, let healed = Self.healedContinuation(currentRaw, wordBuffer: wordBuffer) {
+                            currentRaw = healed
+                        }
+                        if let cleaned = Self.cleanAndTrimContinuation(
+                            raw: currentRaw,
+                            context: context,
+                            wordBuffer: healsWord ? "" : wordBuffer,
+                            maxWords: maxWords,
+                            afterCaret: afterCaret,
+                            screenContext: screenContext,
+                            allowProfanity: allowProfanity,
+                            allowSpellCheck: false
+                        ) {
+                            let formatted = context.last?.isWhitespace == true ? cleaned.trimmingCharacters(in: .whitespaces) : cleaned
+                            if !formatted.isEmpty {
+                                Task { @MainActor in
+                                    guard !streamCancelled.withLock({ $0 }) else { return }
+                                    onToken?(formatted)
+                                }
                             }
                         }
                     }
+                } onCancel: {
+                    streamCancelled.withLock { $0 = true }
                 }
+                guard !Task.isCancelled else { return nil }
                 var currentRaw = generated
                 if healsWord, let healed = Self.healedContinuation(currentRaw, wordBuffer: wordBuffer) {
                     currentRaw = healed
@@ -705,7 +729,8 @@ final class AIInferenceEngine: ObservableObject {
                     maxWords: maxWords,
                     afterCaret: afterCaret,
                     screenContext: screenContext,
-                    allowProfanity: allowProfanity
+                    allowProfanity: allowProfanity,
+                    allowSpellCheck: true
                 ) {
                     let formatted = context.last?.isWhitespace == true ? cleaned.trimmingCharacters(in: .whitespaces) : cleaned
                     NSLog("[LangSwitcher] In-process Metal AI inference completed in %.3fs", Date().timeIntervalSince(started))
@@ -873,7 +898,8 @@ final class AIInferenceEngine: ObservableObject {
         maxWords: Int,
         afterCaret: String = "",
         screenContext: String? = nil,
-        allowProfanity: Bool = false
+        allowProfanity: Bool = false,
+        allowSpellCheck: Bool = Thread.isMainThread
     ) -> String? {
         guard maxWords > 0 else { return nil }
         var text = raw
@@ -1049,7 +1075,7 @@ final class AIInferenceEngine: ObservableObject {
         // e.g. "исправляе " + "мую ошибку" -> lastWord="исправляе" is not a complete word,
         // but "исправляе" + "мую" = "исправляемую" (valid word form), meaning the model ignored the space
         // and finished the previous word instead of continuing the sentence.
-        if wordBuffer.isEmpty && context.hasSuffix(" ") && !text.hasPrefix(" ") {
+        if allowSpellCheck && Thread.isMainThread && wordBuffer.isEmpty && context.hasSuffix(" ") && !text.hasPrefix(" ") {
             if let firstToken = text.split(whereSeparator: { $0.isWhitespace }).first {
                 let firstTokenStr = String(firstToken)
                 let lastWordInContext = context.trimmingCharacters(in: .whitespaces).split(whereSeparator: { $0.isWhitespace }).last.map(String.init) ?? ""

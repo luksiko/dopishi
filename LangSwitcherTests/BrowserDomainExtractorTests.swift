@@ -7,6 +7,8 @@ final class BrowserDomainExtractorTests: XCTestCase {
         XCTAssertTrue(BrowserDomainExtractor.isBrowser(bundleID: "com.apple.Safari"))
         XCTAssertTrue(BrowserDomainExtractor.isBrowser(bundleID: "com.google.Chrome"))
         XCTAssertTrue(BrowserDomainExtractor.isBrowser(bundleID: "company.thebrowser.Arc"))
+        XCTAssertTrue(BrowserDomainExtractor.isBrowser(bundleID: "company.thebrowser.Browser"))
+        XCTAssertTrue(BrowserDomainExtractor.isBrowser(bundleID: "ru.yandex.desktop.yandex-browser"))
         XCTAssertTrue(BrowserDomainExtractor.isBrowser(bundleID: "com.brave.Browser"))
         XCTAssertTrue(BrowserDomainExtractor.isBrowser(bundleID: "com.microsoft.edgemac"))
         XCTAssertFalse(BrowserDomainExtractor.isBrowser(bundleID: "com.apple.Terminal"))

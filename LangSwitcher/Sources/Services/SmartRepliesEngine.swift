@@ -46,7 +46,7 @@ public struct SmartRepliesEngine {
                     ReplyCandidate(id: 2, category: .deferral, text: "Уточню расписание и напишу через пару минут."),
                     ReplyCandidate(id: 3, category: .decline, text: "К сожалению, в это время никак не получится.")
                 ]
-            } else if lower.contains("посмотр") || lower.contains("провер") || lower.contains("pr") || lower.contains("ревью") || lower.contains("глян") {
+            } else if lower.contains("посмотр") || lower.contains("провер") || Self.containsWord("pr", in: lower) || lower.contains("ревью") || lower.contains("глян") {
                 return [
                     ReplyCandidate(id: 1, category: .affirmative, text: "Да, конечно, сейчас посмотрю!"),
                     ReplyCandidate(id: 2, category: .deferral, text: "Чуть позже освобожусь и гляну."),
@@ -66,7 +66,7 @@ public struct SmartRepliesEngine {
                     ReplyCandidate(id: 2, category: .deferral, text: "Let me check my calendar and get back to you."),
                     ReplyCandidate(id: 3, category: .decline, text: "Unfortunately, I won't be able to make it.")
                 ]
-            } else if lower.contains("review") || lower.contains("look") || lower.contains("check") || lower.contains("pr") {
+            } else if lower.contains("review") || lower.contains("look") || lower.contains("check") || Self.containsWord("pr", in: lower) {
                 return [
                     ReplyCandidate(id: 1, category: .affirmative, text: "Sure, taking a look right now!"),
                     ReplyCandidate(id: 2, category: .deferral, text: "Will look into this shortly."),
@@ -80,5 +80,9 @@ public struct SmartRepliesEngine {
                 ]
             }
         }
+    }
+
+    private static func containsWord(_ word: String, in lowercasedText: String) -> Bool {
+        lowercasedText.range(of: "\\b" + NSRegularExpression.escapedPattern(for: word) + "\\b", options: .regularExpression) != nil
     }
 }

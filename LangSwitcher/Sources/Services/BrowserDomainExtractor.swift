@@ -20,13 +20,18 @@ final class BrowserDomainExtractor: @unchecked Sendable {
         "com.google.Chrome.canary",
         "com.google.Chrome.beta",
         "com.google.Chrome.dev",
+        "company.thebrowser.Browser",
         "company.thebrowser.Arc",
         "com.brave.Browser",
         "com.microsoft.edgemac",
         "com.operasoftware.Opera",
+        "com.operasoftware.OperaNext",
         "com.vivaldi.Vivaldi",
         "org.mozilla.firefox",
-        "org.mozilla.nightly"
+        "org.mozilla.nightly",
+        "ru.yandex.desktop.yandex-browser",
+        "ru.yandex.desktop.browser",
+        "ru.yandex.browser"
     ]
     
     public static func isBrowser(bundleID: String?) -> Bool {
