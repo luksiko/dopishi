@@ -15,6 +15,7 @@ final class WordAlternativesController: NSObject {
     private var appSwitchObserver: Any?
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?
+    private var lastAnchor: CGRect?
 
     private(set) var alternatives: [WordAlternativesEngine.Alternative] = []
     private(set) var selectedIndex: Int = 0
@@ -46,6 +47,7 @@ final class WordAlternativesController: NSObject {
     ) {
         guard !alternatives.isEmpty else { return }
 
+        self.lastAnchor = anchor
         self.alternatives = alternatives
         self.selectedIndex = 0
         self.onSelectCallback = onSelect
@@ -159,16 +161,20 @@ final class WordAlternativesController: NSObject {
         }
     }
 
-    func cycleNext(anchor: CGRect) {
+    func cycleNext(anchor: CGRect? = nil) {
         guard !alternatives.isEmpty else { return }
+        if let anchor { lastAnchor = anchor }
+        let targetAnchor = anchor ?? lastAnchor ?? ThesaurusController.fallbackAnchorRect()
         selectedIndex = (selectedIndex + 1) % alternatives.count
-        updateView(anchor: anchor)
+        updateView(anchor: targetAnchor)
     }
 
-    func cyclePrevious(anchor: CGRect) {
+    func cyclePrevious(anchor: CGRect? = nil) {
         guard !alternatives.isEmpty else { return }
+        if let anchor { lastAnchor = anchor }
+        let targetAnchor = anchor ?? lastAnchor ?? ThesaurusController.fallbackAnchorRect()
         selectedIndex = (selectedIndex - 1 + alternatives.count) % alternatives.count
-        updateView(anchor: anchor)
+        updateView(anchor: targetAnchor)
     }
 
     func handleNumericInput(_ digit: Int) -> Bool {
@@ -194,6 +200,7 @@ final class WordAlternativesController: NSObject {
     func hide() {
         removeDismissMonitors()
         panel?.orderOut(nil)
+        lastAnchor = nil
         alternatives = []
         selectedIndex = 0
         onSelectCallback = nil

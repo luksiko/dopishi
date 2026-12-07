@@ -418,8 +418,14 @@ final class AutoCorrectionService {
         if key == 0x33 && settingsManager.autoCorrectionRevertOnBackspace {
             let noModifiers = event.flags.intersection([.maskCommand, .maskAlternate, .maskControl]).isEmpty
             if noModifiers, let pending = pendingRevertCorrection, Date().timeIntervalSince(pending.timestamp) < 5.0 {
-                let context = accessibilityService.captureCaretContext()?.textBeforeCaret ?? recentTextBuffer
-                if context.hasSuffix(pending.fullReplacement) || recentTextBuffer.hasSuffix(pending.fullReplacement) || (context.isEmpty && recentTextBuffer.isEmpty) {
+                let matchesReplacement: Bool
+                if recentTextBuffer.hasSuffix(pending.fullReplacement) {
+                    matchesReplacement = true
+                } else {
+                    let context = accessibilityService.captureCaretContext()?.textBeforeCaret ?? recentTextBuffer
+                    matchesReplacement = context.hasSuffix(pending.fullReplacement) || (context.isEmpty && recentTextBuffer.isEmpty)
+                }
+                if matchesReplacement {
                     NSLog("[LangSwitcher] Intercepted Backspace to revert auto-correction '\(pending.replacedWord)' → '\(pending.originalWord)'")
                     _ = revertPendingCorrection()
                     consumedAcceptanceKeys.insert(key)
@@ -431,8 +437,14 @@ final class AutoCorrectionService {
         if key == 0x06 && event.flags.contains(.maskAlternate) && !event.flags.contains(.maskCommand) && !event.flags.contains(.maskControl) {
             let candidate = pendingRevertCorrection ?? (lastAutoCorrection.flatMap { Date().timeIntervalSince($0.timestamp) < 30.0 ? $0 : nil })
             if let targetCorrection = candidate {
-                let context = accessibilityService.captureCaretContext()?.textBeforeCaret ?? recentTextBuffer
-                if context.hasSuffix(targetCorrection.fullReplacement) || recentTextBuffer.hasSuffix(targetCorrection.fullReplacement) || (context.isEmpty && recentTextBuffer.isEmpty) {
+                let matchesReplacement: Bool
+                if recentTextBuffer.hasSuffix(targetCorrection.fullReplacement) {
+                    matchesReplacement = true
+                } else {
+                    let context = accessibilityService.captureCaretContext()?.textBeforeCaret ?? recentTextBuffer
+                    matchesReplacement = context.hasSuffix(targetCorrection.fullReplacement) || (context.isEmpty && recentTextBuffer.isEmpty)
+                }
+                if matchesReplacement {
                     NSLog("[LangSwitcher] Intercepted Option+Z to revert auto-correction '\(targetCorrection.replacedWord)' → '\(targetCorrection.originalWord)'")
                     pendingRevertCorrection = targetCorrection
                     _ = revertPendingCorrection()
@@ -493,13 +505,11 @@ final class AutoCorrectionService {
                 }
             }
             if (keyCode == 0x7E || keyCode == 0x7B) && nonModFlags.isEmpty { // Up or Left Arrow
-                let caret = accessibilityService.caretScreenRect() ?? CGRect(x: 200, y: 500, width: 2, height: 16)
-                SmartRepliesController.shared.cyclePrevious(anchor: caret)
+                SmartRepliesController.shared.cyclePrevious()
                 return true
             }
             if (keyCode == 0x7D || keyCode == 0x7C) && nonModFlags.isEmpty { // Down or Right Arrow
-                let caret = accessibilityService.caretScreenRect() ?? CGRect(x: 200, y: 500, width: 2, height: 16)
-                SmartRepliesController.shared.cycleNext(anchor: caret)
+                SmartRepliesController.shared.cycleNext()
                 return true
             }
             if let digit = digit {
@@ -521,21 +531,18 @@ final class AutoCorrectionService {
                 }
             }
             if (keyCode == 0x7E || keyCode == 0x7B) && nonModFlags.isEmpty { // Up or Left Arrow
-                let caret = accessibilityService.caretScreenRect() ?? CGRect(x: 200, y: 500, width: 2, height: 16)
-                WordAlternativesController.shared.cyclePrevious(anchor: caret)
+                WordAlternativesController.shared.cyclePrevious()
                 return true
             }
             if (keyCode == 0x7D || keyCode == 0x7C) && nonModFlags.isEmpty { // Down or Right Arrow
-                let caret = accessibilityService.caretScreenRect() ?? CGRect(x: 200, y: 500, width: 2, height: 16)
-                WordAlternativesController.shared.cycleNext(anchor: caret)
+                WordAlternativesController.shared.cycleNext()
                 return true
             }
             if flags.contains(.maskAlternate) && (keyCode == 0x7D || keyCode == 0x7E) { // Option + Down / Up Arrow
-                let caret = accessibilityService.caretScreenRect() ?? CGRect(x: 200, y: 500, width: 2, height: 16)
                 if keyCode == 0x7D {
-                    WordAlternativesController.shared.cycleNext(anchor: caret)
+                    WordAlternativesController.shared.cycleNext()
                 } else {
-                    WordAlternativesController.shared.cyclePrevious(anchor: caret)
+                    WordAlternativesController.shared.cyclePrevious()
                 }
                 return true
             }

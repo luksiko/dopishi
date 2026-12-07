@@ -55,4 +55,28 @@ final class WordAlternativesEngineTests: XCTestCase {
         XCTAssertFalse(controller.isVisible)
         controller.hide()
     }
+
+    @MainActor
+    func testWordAlternativesControllerCyclesWithoutExplicitAnchor() {
+        let controller = WordAlternativesController()
+        let alts = WordAlternativesEngine.alternatives(
+            currentSuggestion: "привет",
+            candidates: ["привет", "приветствую", "приветствие", "приветик"]
+        )
+        XCTAssertEqual(alts.count, 3)
+
+        controller.show(alternatives: alts, anchor: CGRect(x: 120, y: 240, width: 2, height: 16)) { _ in }
+        XCTAssertEqual(controller.selectedIndex, 0)
+
+        controller.cycleNext()
+        XCTAssertEqual(controller.selectedIndex, 1)
+
+        controller.cyclePrevious()
+        XCTAssertEqual(controller.selectedIndex, 0)
+
+        controller.cyclePrevious()
+        XCTAssertEqual(controller.selectedIndex, 2)
+
+        controller.hide()
+    }
 }

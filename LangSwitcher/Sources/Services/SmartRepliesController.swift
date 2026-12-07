@@ -15,6 +15,7 @@ final class SmartRepliesController: NSObject {
     private var appSwitchObserver: Any?
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?
+    private var lastAnchor: CGRect?
 
     private(set) var activeReplies: [SmartRepliesEngine.ReplyCandidate] = []
     private(set) var selectedIndex: Int = 0
@@ -43,6 +44,7 @@ final class SmartRepliesController: NSObject {
     func show(replies: [SmartRepliesEngine.ReplyCandidate], anchor: CGRect) {
         guard !replies.isEmpty else { return }
 
+        self.lastAnchor = anchor
         self.activeReplies = replies
         self.selectedIndex = 0
 
@@ -155,16 +157,20 @@ final class SmartRepliesController: NSObject {
         }
     }
 
-    func cycleNext(anchor: CGRect) {
+    func cycleNext(anchor: CGRect? = nil) {
         guard !activeReplies.isEmpty else { return }
+        if let anchor { lastAnchor = anchor }
+        let targetAnchor = anchor ?? lastAnchor ?? ThesaurusController.fallbackAnchorRect()
         selectedIndex = (selectedIndex + 1) % activeReplies.count
-        updateView(anchor: anchor)
+        updateView(anchor: targetAnchor)
     }
 
-    func cyclePrevious(anchor: CGRect) {
+    func cyclePrevious(anchor: CGRect? = nil) {
         guard !activeReplies.isEmpty else { return }
+        if let anchor { lastAnchor = anchor }
+        let targetAnchor = anchor ?? lastAnchor ?? ThesaurusController.fallbackAnchorRect()
         selectedIndex = (selectedIndex - 1 + activeReplies.count) % activeReplies.count
-        updateView(anchor: anchor)
+        updateView(anchor: targetAnchor)
     }
 
     func handleNumericInput(_ digit: Int) -> Bool {
@@ -193,6 +199,7 @@ final class SmartRepliesController: NSObject {
         generationTask = nil
         removeDismissMonitors()
         panel?.orderOut(nil)
+        lastAnchor = nil
         activeReplies = []
         selectedIndex = 0
     }
