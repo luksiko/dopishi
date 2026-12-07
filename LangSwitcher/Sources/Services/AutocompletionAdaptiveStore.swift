@@ -224,6 +224,11 @@ final class AutocompletionAdaptiveStore: ObservableObject {
         bigramFrequencies.removeAll()
         defaults.removeObject(forKey: Keys.wordFrequencies)
         defaults.removeObject(forKey: Keys.bigrams)
+        let defaults = self.defaults
+        saveQueue.async {
+            defaults.removeObject(forKey: Keys.wordFrequencies)
+            defaults.removeObject(forKey: Keys.bigrams)
+        }
     }
     
     // MARK: - Persistence
