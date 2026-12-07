@@ -48,4 +48,69 @@ if [[ ! -e "$APP_PATH/Contents/lib" ]]; then
     ln -s Frameworks "$APP_PATH/Contents/lib"
 fi
 
+# Make copied binaries writable before install_name_tool modifications
+chmod -R u+w "$HELPERS_DIR" "$FRAMEWORKS_DIR" 2>/dev/null || true
+
+# 3. Relocate Homebrew /usr/local dynamic library references to @rpath
+relocate_deps() {
+    local target="$1"
+    local is_dylib="$2"
+
+    if [[ "$is_dylib" == "1" ]]; then
+        install_name_tool -id "@rpath/$(basename "$target")" "$target"
+    fi
+
+    while IFS= read -r dep; do
+        [[ -z "$dep" ]] && continue
+        local base
+        base=$(basename "$dep")
+        if [[ -e "$FRAMEWORKS_DIR/$base" || -e "$FRAMEWORKS_DIR/libexec/$base" ]]; then
+            install_name_tool -change "$dep" "@rpath/$base" "$target"
+        else
+            echo "Error: missing embedded dependency $dep required by $target" >&2
+            exit 1
+        fi
+    done < <(otool -L "$target" | tail -n +2 | awk '{print $1}' | grep -E '^(/opt/homebrew/|/usr/local/)' || true)
+}
+
+while IFS= read -r -d '' lib; do
+    relocate_deps "$lib" 1
+done < <(find "$FRAMEWORKS_DIR" -type f \( -name "*.dylib" -o -name "*.so" \) -print0)
+
+if [[ -f "$HELPERS_DIR/llama-server" ]]; then
+    # Remove any hardcoded Homebrew /usr/local LC_RPATH entries
+    while IFS= read -r rpath; do
+        [[ -z "$rpath" ]] && continue
+        install_name_tool -delete_rpath "$rpath" "$HELPERS_DIR/llama-server"
+    done < <(otool -l "$HELPERS_DIR/llama-server" | awk '/cmd LC_RPATH/{flag=1;next} flag && /path /{print $2; flag=0}' | grep -E '^(/opt/homebrew/|/usr/local/)' || true)
+
+    # Ensure @executable_path/../Frameworks is present in LC_RPATH
+    if ! otool -l "$HELPERS_DIR/llama-server" | awk '/cmd LC_RPATH/{flag=1;next} flag && /path /{print $2; flag=0}' | grep -Fxq '@executable_path/../Frameworks'; then
+        install_name_tool -add_rpath '@executable_path/../Frameworks' "$HELPERS_DIR/llama-server"
+    fi
+
+    relocate_deps "$HELPERS_DIR/llama-server" 0
+fi
+
+# 4. Verify no external Homebrew or /usr/local linkages remain
+UNRESOLVED_REFS=""
+if [[ -f "$HELPERS_DIR/llama-server" ]]; then
+    refs=$(otool -L "$HELPERS_DIR/llama-server" | tail -n +2 | awk '{print $1}' | grep -E '^(/opt/homebrew/|/usr/local/)' || true)
+    if [[ -n "$refs" ]]; then
+        UNRESOLVED_REFS+="$HELPERS_DIR/llama-server: $refs"$'\n'
+    fi
+fi
+while IFS= read -r -d '' lib; do
+    refs=$(otool -L "$lib" | tail -n +2 | awk '{print $1}' | grep -E '^(/opt/homebrew/|/usr/local/)' || true)
+    if [[ -n "$refs" ]]; then
+        UNRESOLVED_REFS+="$lib: $refs"$'\n'
+    fi
+done < <(find "$FRAMEWORKS_DIR" -type f \( -name "*.dylib" -o -name "*.so" \) -print0)
+
+if [[ -n "$UNRESOLVED_REFS" ]]; then
+    echo "Error: unresolved external dynamic library references remain:" >&2
+    printf '%s\n' "$UNRESOLVED_REFS" >&2
+    exit 1
+fi
+
 echo "Embedded AI inference engine into $APP_PATH"

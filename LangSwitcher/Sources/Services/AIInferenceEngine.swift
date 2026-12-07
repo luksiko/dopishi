@@ -18,8 +18,10 @@ final class AIInferenceEngine: ObservableObject {
     @Published private(set) var isStarting: Bool = false
     private let session: URLSession
     private var engineGeneration: Int = 0
+    private let activeModelPathProvider: @MainActor () -> String?
     
-    init() {
+    init(activeModelPathProvider: @escaping @MainActor () -> String? = { AIModelManager.shared.activeModelPath }) {
+        self.activeModelPathProvider = activeModelPathProvider
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 3.0
         config.timeoutIntervalForResource = 4.0
@@ -71,7 +73,7 @@ final class AIInferenceEngine: ObservableObject {
     /// Ensure the engine is running with the current active model
     @discardableResult
     func ensureRunning() async -> Bool {
-        guard let activePath = AIModelManager.shared.activeModelPath else {
+        guard let activePath = activeModelPathProvider() else {
             return false
         }
         let isEngineAlive: Bool

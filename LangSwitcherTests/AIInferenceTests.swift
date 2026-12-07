@@ -402,10 +402,13 @@ extension AIInferenceTests {
     }
 
     func testEnsureRunningDetectsDeadEngine() async {
-        let engine = AIInferenceEngine()
-        // When no valid active model is set or engine was stopped
-        let running = await engine.ensureRunning()
-        XCTAssertFalse(running)
+        let nilModelEngine = AIInferenceEngine(activeModelPathProvider: { nil })
+        let runningWhenNil = await nilModelEngine.ensureRunning()
+        XCTAssertFalse(runningWhenNil)
+
+        let missingModelEngine = AIInferenceEngine(activeModelPathProvider: { "/nonexistent/dopishi-test-model.gguf" })
+        let runningWhenMissing = await missingModelEngine.ensureRunning()
+        XCTAssertFalse(runningWhenMissing)
     }
 
     func testBaseModelContextPrefixFormatsNaturalContext() {
