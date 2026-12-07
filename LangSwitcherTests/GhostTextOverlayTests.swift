@@ -1152,9 +1152,9 @@ extension GhostTextOverlayTests {
 
         let caret = CGRect(x: 100, y: 300, width: 2, height: 20)
         let fieldRect = CGRect(x: 50, y: 280, width: 120, height: 40)
-        // caret.maxX = 102. fieldRect.maxX = 170.
-        // effectiveField.maxX - 4 = 166.
-        // availableWidth = 166 - 102 = 64 (>= 16).
+        // fieldRect.minX = 50, fieldRect.maxX - 4 = 166 -> containerWidth = 116.
+        // caret.maxX = 102 -> firstLineHeadIndent = 52, remainingOnFirstLine = 64 (>= 16).
+        // Panel spans full field width starting at fieldRect.minX so wrapped lines flow from the left edge.
         controller.show(candidate: cand, suffix: "tingverylongwordcompletion", caretRect: caret, fieldRect: fieldRect)
 
         XCTAssertTrue(controller.isVisible)
@@ -1165,8 +1165,9 @@ extension GhostTextOverlayTests {
             XCTFail("Panel frame must not be nil")
             return
         }
-        XCTAssertEqual(frame.origin.x, caret.maxX)
-        XCTAssertEqual(frame.width, 64)
+        XCTAssertEqual(frame.origin.x, fieldRect.minX)
+        XCTAssertLessThanOrEqual(frame.width, 116)
+        XCTAssertGreaterThan(frame.width, 64, "Wrapped text should use full field width rather than remaining narrow column")
     }
 
     func testGhostTextOverlaySuppressionNearRightEdge() {
@@ -1178,23 +1179,109 @@ extension GhostTextOverlayTests {
             targetLayoutID: "com.apple.keylayout.US"
         )
 
-        // 1. Caret too close to fieldRect.maxX (availableWidth < 16)
+        // 1. Caret near fieldRect.maxX (remainingOnFirstLine < 16) wraps cleanly onto the next line at fieldRect.minX
         let caretNearFieldEdge = CGRect(x: 155, y: 300, width: 2, height: 20)
         let fieldRect = CGRect(x: 50, y: 280, width: 120, height: 40)
-        // caret.maxX = 157. fieldRect.maxX - 4 = 166.
-        // availableWidth = 166 - 157 = 9 < 16.
+        // caret.maxX = 157. fieldRect.maxX - 4 = 166. remainingOnFirstLine = 9 < 16, containerWidth = 116.
         controller.show(candidate: cand, suffix: "ting", caretRect: caretNearFieldEdge, fieldRect: fieldRect)
-        XCTAssertFalse(controller.isVisible, "Overlay must hide when availableWidth in field < 16")
-        XCTAssertEqual(controller.currentSuffix, "")
+        XCTAssertTrue(controller.isVisible, "Overlay should wrap onto the next line instead of hiding when field has full width")
+        if let frame = controller.panelFrame {
+            XCTAssertEqual(frame.origin.x, fieldRect.minX)
+            XCTAssertLessThan(frame.maxY, caretNearFieldEdge.maxY, "Next-line wrapped overlay should appear below the caret line")
+        }
 
-        // 2. Caret too close to screen visibleFrame.maxX (availableWidth < 16)
+        // 2. Caret too close to screen visibleFrame.maxX with no fieldRect (availableWidth < 16) still hides
+        controller.hide()
         let screen = NSScreen.screens.first ?? NSScreen.main ?? NSScreen()
         let vf = screen.visibleFrame
         let caretNearScreenEdge = CGRect(x: vf.maxX - 10, y: 300, width: 2, height: 20)
         // caret.maxX = vf.maxX - 8. vf.maxX - 2 - caret.maxX = 6 < 16.
         controller.show(candidate: cand, suffix: "ting", caretRect: caretNearScreenEdge, fieldRect: nil)
-        XCTAssertFalse(controller.isVisible, "Overlay must hide when availableWidth on screen < 16")
+        XCTAssertFalse(controller.isVisible, "Overlay must hide when availableWidth on screen < 16 and no fieldRect is known")
         XCTAssertEqual(controller.currentSuffix, "")
+    }
+
+    func testGhostTextOverlayFullWidthWrappingGeometryAndLayout() {
+        let visibleFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let fieldRect = CGRect(x: 100, y: 200, width: 320, height: 60)
+
+        // Caret near the right side of the field with 40pt left on line 1 (e.g. Telegram input box)
+        let caretMidEnd = CGRect(x: 374, y: 220, width: 2, height: 20) // maxX = 376, rightEdge = 416 -> remaining = 40
+        let geom = GhostTextOverlayController.computeLayoutGeometry(
+            caret: caretMidEnd,
+            fieldRect: fieldRect,
+            visibleFrame: visibleFrame
+        )
+        XCTAssertEqual(geom, GhostTextOverlayController.OverlayLayoutGeometry(
+            originX: 100,
+            containerWidth: 316,
+            firstLineHeadIndent: 276,
+            startsOnNextLine: false
+        ))
+
+        // Caret right at the end of the field (remaining < 16) -> starts cleanly on next line
+        let caretAtEnd = CGRect(x: 406, y: 220, width: 2, height: 20) // maxX = 408, rightEdge = 416 -> remaining = 8
+        let nextLineGeom = GhostTextOverlayController.computeLayoutGeometry(
+            caret: caretAtEnd,
+            fieldRect: fieldRect,
+            visibleFrame: visibleFrame
+        )
+        XCTAssertEqual(nextLineGeom, GhostTextOverlayController.OverlayLayoutGeometry(
+            originX: 100,
+            containerWidth: 316,
+            firstLineHeadIndent: 0,
+            startsOnNextLine: true
+        ))
+
+        // Verify GhostTextView wraps line 2 from x = 0 across full container width (2 lines instead of narrow column)
+        let view = GhostTextView()
+        view.update(
+            text: "ми людьми и друзьями в чате",
+            customFont: nil,
+            fontSize: 13.5,
+            lineSpacing: 0,
+            firstLineHeadIndent: 276
+        )
+        let fullWidthSize = view.idealSize(maxWidth: 316)
+        let narrowView = GhostTextView()
+        narrowView.update(
+            text: "ми людьми и друзьями в чате",
+            customFont: nil,
+            fontSize: 13.5,
+            lineSpacing: 0,
+            firstLineHeadIndent: 0
+        )
+        let narrowColumnSize = narrowView.idealSize(maxWidth: 40)
+        XCTAssertLessThan(fullWidthSize.height, narrowColumnSize.height,
+                          "Full-width wrapping with firstLineHeadIndent must produce far fewer lines than narrow-column wrapping")
+
+        // Verify line 1 starts at indent (276) and line 2 starts at x = 0
+        var lineOriginsX: [CGFloat] = []
+        let glyphRange = view.layoutManager.glyphRange(for: view.textContainer)
+        view.layoutManager.enumerateLineFragments(forGlyphRange: glyphRange) { _, usedRect, _, _, _ in
+            lineOriginsX.append(usedRect.origin.x)
+        }
+        XCTAssertGreaterThanOrEqual(lineOriginsX.count, 2)
+        XCTAssertEqual(lineOriginsX[0], 276, accuracy: 1.0)
+        XCTAssertEqual(lineOriginsX[1], 0, accuracy: 1.0)
+
+        // Verify explicit newline resets firstLineHeadIndent to 0 on subsequent paragraphs
+        view.update(
+            text: "first\nsecond line",
+            customFont: nil,
+            fontSize: 13.5,
+            lineSpacing: 0,
+            firstLineHeadIndent: 120
+        )
+        _ = view.idealSize(maxWidth: 316)
+        var paragraphOriginsX: [CGFloat] = []
+        let nlGlyphRange = view.layoutManager.glyphRange(for: view.textContainer)
+        view.layoutManager.enumerateLineFragments(forGlyphRange: nlGlyphRange) { _, usedRect, _, _, _ in
+            paragraphOriginsX.append(usedRect.origin.x)
+        }
+        XCTAssertEqual(paragraphOriginsX.count, 2)
+        XCTAssertEqual(paragraphOriginsX[0], 120, accuracy: 1.0)
+        XCTAssertEqual(paragraphOriginsX[1], 0, accuracy: 1.0)
     }
 
     func testGhostTextOverlayLastFieldRectLifecycle() {
