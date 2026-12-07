@@ -12,6 +12,9 @@ final class WordAlternativesController: NSObject {
     private var panel: NSPanel?
     private var hostingView: NSHostingView<AnyView>?
     private var onSelectCallback: ((String) -> Void)?
+    private var appSwitchObserver: Any?
+    private var globalMouseMonitor: Any?
+    private var localMouseMonitor: Any?
 
     private(set) var alternatives: [WordAlternativesEngine.Alternative] = []
     private(set) var selectedIndex: Int = 0
@@ -22,6 +25,18 @@ final class WordAlternativesController: NSObject {
 
     override init() {
         super.init()
+    }
+
+    deinit {
+        if let appSwitchObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appSwitchObserver)
+        }
+        if let globalMouseMonitor {
+            NSEvent.removeMonitor(globalMouseMonitor)
+        }
+        if let localMouseMonitor {
+            NSEvent.removeMonitor(localMouseMonitor)
+        }
     }
 
     func show(
@@ -96,6 +111,52 @@ final class WordAlternativesController: NSObject {
 
         panel?.setFrame(NSRect(x: panelX, y: panelY, width: fittingSize.width, height: fittingSize.height), display: true)
         panel?.orderFrontRegardless()
+        installDismissMonitors()
+    }
+
+    private func installDismissMonitors() {
+        if appSwitchObserver == nil {
+            appSwitchObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.hide()
+                }
+            }
+        }
+        if globalMouseMonitor == nil {
+            globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.hide()
+                }
+            }
+        }
+        if localMouseMonitor == nil {
+            localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                guard let self else { return event }
+                if let p = self.panel, p.isVisible, event.window !== p {
+                    self.hide()
+                }
+                return event
+            }
+        }
+    }
+
+    private func removeDismissMonitors() {
+        if let appSwitchObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appSwitchObserver)
+            self.appSwitchObserver = nil
+        }
+        if let globalMouseMonitor {
+            NSEvent.removeMonitor(globalMouseMonitor)
+            self.globalMouseMonitor = nil
+        }
+        if let localMouseMonitor {
+            NSEvent.removeMonitor(localMouseMonitor)
+            self.localMouseMonitor = nil
+        }
     }
 
     func cycleNext(anchor: CGRect) {
@@ -131,6 +192,7 @@ final class WordAlternativesController: NSObject {
     }
 
     func hide() {
+        removeDismissMonitors()
         panel?.orderOut(nil)
         alternatives = []
         selectedIndex = 0

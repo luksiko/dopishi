@@ -12,6 +12,9 @@ final class ThesaurusController: NSObject {
     private var panel: NSPanel?
     private var hostingView: NSHostingView<AnyView>?
     private let accessibilityService: AccessibilityService
+    private var appSwitchObserver: Any?
+    private var globalMouseMonitor: Any?
+    private var localMouseMonitor: Any?
 
     private(set) var activeCandidates: [ThesaurusEngine.Candidate] = []
     private(set) var activeWord: String?
@@ -25,6 +28,18 @@ final class ThesaurusController: NSObject {
     init(accessibilityService: AccessibilityService = AccessibilityService()) {
         self.accessibilityService = accessibilityService
         super.init()
+    }
+
+    deinit {
+        if let appSwitchObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appSwitchObserver)
+        }
+        if let globalMouseMonitor {
+            NSEvent.removeMonitor(globalMouseMonitor)
+        }
+        if let localMouseMonitor {
+            NSEvent.removeMonitor(localMouseMonitor)
+        }
     }
 
     func show(
@@ -100,9 +115,56 @@ final class ThesaurusController: NSObject {
 
         panel?.setFrame(NSRect(x: panelX, y: panelY, width: fittingSize.width, height: fittingSize.height), display: true)
         panel?.orderFrontRegardless()
+        installDismissMonitors()
+    }
+
+    private func installDismissMonitors() {
+        if appSwitchObserver == nil {
+            appSwitchObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.hide()
+                }
+            }
+        }
+        if globalMouseMonitor == nil {
+            globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.hide()
+                }
+            }
+        }
+        if localMouseMonitor == nil {
+            localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                guard let self else { return event }
+                if let p = self.panel, p.isVisible, event.window !== p {
+                    self.hide()
+                }
+                return event
+            }
+        }
+    }
+
+    private func removeDismissMonitors() {
+        if let appSwitchObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appSwitchObserver)
+            self.appSwitchObserver = nil
+        }
+        if let globalMouseMonitor {
+            NSEvent.removeMonitor(globalMouseMonitor)
+            self.globalMouseMonitor = nil
+        }
+        if let localMouseMonitor {
+            NSEvent.removeMonitor(localMouseMonitor)
+            self.localMouseMonitor = nil
+        }
     }
 
     func hide() {
+        removeDismissMonitors()
         panel?.orderOut(nil)
         activeCandidates = []
         activeWord = nil
@@ -197,7 +259,7 @@ final class ThesaurusController: NSObject {
         let candidates = ThesaurusEngine.candidates(for: word)
         guard !candidates.isEmpty else { return }
 
-        let caret = accessibilityService.caretScreenRect() ?? CGRect(x: 200, y: 500, width: 2, height: 16)
+        let caret = accessibilityService.caretScreenRect() ?? Self.fallbackAnchorRect()
         show(
             word: word,
             candidates: candidates,
@@ -205,5 +267,16 @@ final class ThesaurusController: NSObject {
             isActualSelection: isActualSelection,
             trailingSuffix: trailingSuffix
         )
+    }
+
+    static func fallbackAnchorRect() -> CGRect {
+        let mouseLocation = NSEvent.mouseLocation
+        if NSScreen.screens.contains(where: { $0.visibleFrame.contains(mouseLocation) }) {
+            return CGRect(x: mouseLocation.x, y: mouseLocation.y, width: 2, height: 16)
+        }
+        if let visibleFrame = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {
+            return CGRect(x: visibleFrame.midX, y: visibleFrame.midY, width: 2, height: 16)
+        }
+        return CGRect(x: mouseLocation.x, y: mouseLocation.y, width: 2, height: 16)
     }
 }

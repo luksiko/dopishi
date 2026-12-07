@@ -37,4 +37,22 @@ final class WordAlternativesEngineTests: XCTestCase {
         let alts = WordAlternativesEngine.alternatives(currentSuggestion: current, candidates: allCandidates)
         XCTAssertTrue(alts.isEmpty)
     }
+
+    @MainActor
+    func testWordAlternativesControllerAutoDismissesOnAppSwitch() async {
+        let controller = WordAlternativesController()
+        let alts = WordAlternativesEngine.alternatives(currentSuggestion: "привет", candidates: ["привет", "приветствую"])
+        XCTAssertFalse(alts.isEmpty)
+        controller.show(alternatives: alts, anchor: CGRect(x: 100, y: 100, width: 2, height: 16)) { _ in }
+        XCTAssertTrue(controller.isVisible)
+
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
+        try? await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertFalse(controller.isVisible)
+        controller.hide()
+    }
 }

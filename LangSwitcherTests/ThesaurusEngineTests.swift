@@ -63,4 +63,29 @@ final class ThesaurusEngineTests: XCTestCase {
         let trailingNewline = ThesaurusController.extractTrailingWord(from: "быстрый\n")
         XCTAssertNil(trailingNewline)
     }
+
+    @MainActor
+    func testThesaurusControllerAutoDismissesOnAppSwitchAndComputesFallbackAnchor() async {
+        let controller = ThesaurusController()
+        let anchor = ThesaurusController.fallbackAnchorRect()
+        XCTAssertEqual(anchor.size.width, 2)
+        XCTAssertEqual(anchor.size.height, 16)
+        if !NSScreen.screens.isEmpty {
+            XCTAssertTrue(NSScreen.screens.contains(where: { $0.frame.contains(anchor.origin) }))
+        }
+
+        let candidates = ThesaurusEngine.candidates(for: "быстрый")
+        XCTAssertFalse(candidates.isEmpty)
+        controller.show(word: "быстрый", candidates: candidates, anchor: anchor)
+        XCTAssertTrue(controller.isVisible)
+
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
+        try? await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertFalse(controller.isVisible)
+        controller.hide()
+    }
 }
