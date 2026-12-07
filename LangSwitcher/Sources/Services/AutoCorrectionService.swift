@@ -296,7 +296,6 @@ final class AutoCorrectionService {
         currentAIRequestId = nil
         typeAheadHandledCount = 0
         fieldAnchorController.hide()
-        stopFieldAnchorPoll()
         if let monitor = globalMouseMonitor {
             NSEvent.removeMonitor(monitor)
             globalMouseMonitor = nil
@@ -353,7 +352,6 @@ final class AutoCorrectionService {
 
     @objc private func handleAppDeactivated() {
         dismissAutocompletion(hideFieldAnchor: true)
-        stopFieldAnchorPoll()
         ScreenContextService.shared.invalidateCache()
     }
 
@@ -1256,17 +1254,7 @@ final class AutoCorrectionService {
         if hideFieldAnchor {
             fieldAnchorDebounce.cancel()
             fieldAnchorController.hide()
-            stopFieldAnchorPoll()
         }
-    }
-
-    private func startFieldAnchorPoll() {
-        // Continuous polling via Timer causes Mach IPC stalls and deadlocks in WindowServer.
-        // Anchor positions are refreshed reactively on typing and app focus events instead.
-    }
-
-    private func stopFieldAnchorPoll() {
-        // No-op
     }
 
     private func scheduleFieldAnchorDebounce() {
@@ -1285,14 +1273,12 @@ final class AutoCorrectionService {
     private func updateFieldAnchor() {
         guard settingsManager.showFieldAnchorBadge, completionsEnabledForCurrentApp, !NSApp.isActive else {
             fieldAnchorController.hide()
-            stopFieldAnchorPoll()
             return
         }
         let focus = accessibilityService.focusedFieldRole()
         let frontmostBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         guard AppOverridesManager.shared.completionMode(for: frontmostBundleID) != .disabled else {
             fieldAnchorController.hide()
-            stopFieldAnchorPoll()
             return
         }
         guard AutoCorrectionGate.allowsCompletions(
@@ -1302,15 +1288,12 @@ final class AutoCorrectionService {
             excludedBundleIDs: Set(settingsManager.excludedAppBundleIDs)
         ) else {
             fieldAnchorController.hide()
-            stopFieldAnchorPoll()
             return
         }
         if let fieldRect = accessibilityService.focusedFieldScreenRect() {
             fieldAnchorController.show(fieldRect: fieldRect)
-            startFieldAnchorPoll()
         } else {
             fieldAnchorController.hide()
-            stopFieldAnchorPoll()
         }
     }
 

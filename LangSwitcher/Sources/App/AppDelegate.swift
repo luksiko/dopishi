@@ -69,15 +69,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         
         // Setup status bar
         statusBarController = StatusBarController(settingsManager: settingsManager)
-        statusBarController?.onConvertAction = { [weak self] in
-            self?.performConversion()
-        }
-        statusBarController?.onPreviewRecoveryAction = { [weak self] in
-            self?.performRecoveryPreview()
-        }
-        statusBarController?.onSwitchLayoutAction = { [weak self] in
-            self?.performDirectLayoutSwitch()
-        }
         
         // Register hotkeys
         registerHotkey()
@@ -776,23 +767,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func closeOnboardingWindow() {
         onboardingWindow?.close()
-    }
-
-    private func showAccessibilityAlert() {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = l10n.t("alert.accessibilityTitle")
-        alert.informativeText = l10n.t("alert.accessibilityMessage")
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: l10n.t("alert.openSystemSettings"))
-        alert.addButton(withTitle: l10n.t("alert.continueAnyway"))
-        
-        let response = alert.runModal()
-        if response == .alertFirstButtonReturn {
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                NSWorkspace.shared.open(url)
-            }
-        }
     }
 }
 

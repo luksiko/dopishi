@@ -107,12 +107,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private var menu: NSMenu
     private let settingsManager: SettingsManager
     private var settingsWindow: NSWindow?
-    private var aboutWindow: NSWindow?
     private var lastActiveExternalApp: NSRunningApplication?
-
-    var onConvertAction: (() -> Void)?
-    var onPreviewRecoveryAction: (() -> Void)?
-    var onSwitchLayoutAction: (() -> Void)?
 
     private var l10n: LocalizationManager { LocalizationManager.shared }
 
@@ -443,15 +438,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         setupMenu()
     }
 
-    @objc private func toggleBatteryEcoMode() {
-        settingsManager.aiBatteryModeEnabled.toggle()
-        setupMenu()
-    }
-
-    @objc private func openAISettings() {
-        openSettings(tab: SettingsSidebarTab.ai.rawValue)
-    }
-
     @objc private func openHistorySettings() {
         openSettings(tab: SettingsSidebarTab.history.rawValue)
     }
@@ -465,26 +451,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
               let issueType = AttentionIssueType(rawValue: idString) else { return }
         AttentionCenter.shared.resolve(issue: issueType)
         updateStatusBarIcon()
-    }
-
-    @objc private func convertAction() {
-        onConvertAction?()
-    }
-
-    @objc private func previewRecoveryAction() {
-        onPreviewRecoveryAction?()
-    }
-
-    @objc private func thesaurusAction() {
-        ThesaurusController.shared.triggerForCurrentSelection()
-    }
-
-    @objc private func smartRepliesAction() {
-        SmartRepliesController.shared.triggerSmartReplies()
-    }
-
-    @objc private func switchLayoutAction() {
-        onSwitchLayoutAction?()
     }
 
     @objc private func selectLayoutAction(_ sender: NSMenuItem) {
@@ -527,37 +493,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         window.makeKeyAndOrderFront(nil)
 
         settingsWindow = window
-    }
-
-    @objc private func openSetupWizard() {
-        NotificationCenter.default.post(name: NSNotification.Name("OpenOnboardingRequested"), object: nil)
-    }
-
-    @objc private func openAbout() {
-        NSApp.activate(ignoringOtherApps: true)
-
-        if let window = aboutWindow, window.isVisible {
-            window.level = NSWindow.Level(NSWindow.Level.floating.rawValue + 1)
-            window.makeKeyAndOrderFront(nil)
-            window.orderFrontRegardless()
-            return
-        }
-
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = l10n.t("about.windowTitle")
-        window.center()
-        window.contentView = NSHostingView(rootView: AboutView().environmentObject(l10n))
-        window.isReleasedWhenClosed = false
-        window.level = NSWindow.Level(NSWindow.Level.floating.rawValue + 1)
-        window.makeKeyAndOrderFront(nil)
-        window.orderFrontRegardless()
-
-        aboutWindow = window
     }
 
     @objc private func checkForUpdates() {
