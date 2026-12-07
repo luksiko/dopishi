@@ -2,6 +2,16 @@ import Foundation
 import AppKit
 import CryptoKit
 
+extension HTTPURLResponse {
+    /// True when the response payload was not transparently compressed (e.g. gzip/br/deflate).
+    nonisolated var isIdentityContentEncoding: Bool {
+        let encoding = value(forHTTPHeaderField: "Content-Encoding")?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased() ?? ""
+        return encoding.isEmpty || encoding == "identity"
+    }
+}
+
 // MARK: - Downloadable Dictionary Model
 
 struct DownloadableDictionary: Identifiable, Equatable {
@@ -328,10 +338,12 @@ final class DictionaryDownloadManager: ObservableObject {
         expectedSHA256: String?
     ) -> Bool {
         guard isValidDownloadedDictionaryData(data) else { return false }
-        if let expectedLength = response?.expectedContentLength, expectedLength > 0 {
-            guard Int64(data.count) == expectedLength else { return false }
+        // URLSession transparently decompresses gzip/br responses while expectedContentLength remains wire size.
+        if let response, response.isIdentityContentEncoding, response.expectedContentLength > 0 {
+            guard Int64(data.count) == response.expectedContentLength else { return false }
         }
-        if let expectedSHA256 = expectedSHA256?.lowercased(), !expectedSHA256.isEmpty {
+        if let expectedSHA256 = expectedSHA256?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           !expectedSHA256.isEmpty {
             guard sha256Hex(of: data) == expectedSHA256 else { return false }
         }
         return true

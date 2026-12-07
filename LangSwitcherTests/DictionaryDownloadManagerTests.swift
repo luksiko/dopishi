@@ -161,5 +161,17 @@ final class DictionaryDownloadManagerTests: XCTestCase {
             headerFields: ["Content-Length": "\(data.count + 10)"]
         )
         XCTAssertFalse(DictionaryDownloadManager.verifyDownloadedData(data, response: truncatedResp, expectedSHA256: sha))
+
+        // Compressed responses have Content-Length equal to compressed wire bytes, smaller than data.count
+        let gzipResp = HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: [
+                "Content-Length": "\(max(1, data.count - 5))",
+                "Content-Encoding": "gzip"
+            ]
+        )
+        XCTAssertTrue(DictionaryDownloadManager.verifyDownloadedData(data, response: gzipResp, expectedSHA256: sha))
     }
 }

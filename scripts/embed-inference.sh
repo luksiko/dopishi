@@ -64,8 +64,10 @@ relocate_deps() {
         [[ -z "$dep" ]] && continue
         local base
         base=$(basename "$dep")
-        if [[ -e "$FRAMEWORKS_DIR/$base" || -e "$FRAMEWORKS_DIR/libexec/$base" ]]; then
+        if [[ -e "$FRAMEWORKS_DIR/$base" ]]; then
             install_name_tool -change "$dep" "@rpath/$base" "$target"
+        elif [[ -e "$FRAMEWORKS_DIR/libexec/$base" ]]; then
+            install_name_tool -change "$dep" "@rpath/libexec/$base" "$target"
         else
             echo "Error: missing embedded dependency $dep required by $target" >&2
             exit 1
@@ -75,7 +77,7 @@ relocate_deps() {
 
 while IFS= read -r -d '' lib; do
     relocate_deps "$lib" 1
-done < <(find "$FRAMEWORKS_DIR" -type f \( -name "*.dylib" -o -name "*.so" \) -print0)
+done < <(find "$FRAMEWORKS_DIR" ! -path "*.framework/*" -type f \( -name "*.dylib" -o -name "*.so" \) -print0)
 
 if [[ -f "$HELPERS_DIR/llama-server" ]]; then
     # Remove any hardcoded Homebrew /usr/local LC_RPATH entries
@@ -105,7 +107,7 @@ while IFS= read -r -d '' lib; do
     if [[ -n "$refs" ]]; then
         UNRESOLVED_REFS+="$lib: $refs"$'\n'
     fi
-done < <(find "$FRAMEWORKS_DIR" -type f \( -name "*.dylib" -o -name "*.so" \) -print0)
+done < <(find "$FRAMEWORKS_DIR" ! -path "*.framework/*" -type f \( -name "*.dylib" -o -name "*.so" \) -print0)
 
 if [[ -n "$UNRESOLVED_REFS" ]]; then
     echo "Error: unresolved external dynamic library references remain:" >&2

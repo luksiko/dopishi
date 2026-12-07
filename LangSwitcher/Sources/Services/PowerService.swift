@@ -32,11 +32,23 @@ final class PowerService: ObservableObject {
     }
     
     deinit {
-        if let source = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        let source = runLoopSource
+        let contextAddress = callbackContext.map { UInt(bitPattern: $0) }
+        guard source != nil || contextAddress != nil else { return }
+
+        let cleanup = {
+            if let source {
+                CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+            }
+            if let contextAddress, let context = UnsafeMutableRawPointer(bitPattern: contextAddress) {
+                Unmanaged<WeakPowerServiceBox>.fromOpaque(context).release()
+            }
         }
-        if let context = callbackContext {
-            Unmanaged<WeakPowerServiceBox>.fromOpaque(context).release()
+
+        if Thread.isMainThread {
+            cleanup()
+        } else {
+            DispatchQueue.main.async(execute: cleanup)
         }
     }
     

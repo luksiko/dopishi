@@ -25,19 +25,19 @@ if [[ "$SIGNING_IDENTITY" != "-" ]]; then
 fi
 
 if [[ -d "$APP_PATH/Contents/Frameworks" ]]; then
-    while IFS= read -r -d '' nested; do
-        /usr/bin/codesign "${SIGN_ARGS[@]}" "$nested"
-    done < <(find "$APP_PATH/Contents/Frameworks" -path "*.framework/*" -type d \( -name "*.xpc" -o -name "*.app" \) -print0)
-
     while IFS= read -r -d '' fw_exec; do
         if file "$fw_exec" | grep -q "Mach-O"; then
             /usr/bin/codesign "${SIGN_ARGS[@]}" "$fw_exec"
         fi
-    done < <(find "$APP_PATH/Contents/Frameworks" -path "*.framework/*" -type f -perm +111 ! -name "*.dylib" ! -name "*.so" -print0)
+    done < <(find "$APP_PATH/Contents/Frameworks" -path "*.framework/*" ! -path "*.app/*" ! -path "*.xpc/*" -type f -perm +111 ! -name "*.dylib" ! -name "*.so" -print0)
 
     while IFS= read -r -d '' lib; do
         /usr/bin/codesign "${SIGN_ARGS[@]}" "$lib"
     done < <(find "$APP_PATH/Contents/Frameworks" -type f \( -name "*.dylib" -o -name "*.so" \) -print0)
+
+    while IFS= read -r -d '' nested; do
+        /usr/bin/codesign "${SIGN_ARGS[@]}" "$nested"
+    done < <(find "$APP_PATH/Contents/Frameworks" -path "*.framework/*" -type d \( -name "*.xpc" -o -name "*.app" \) -print0)
 
     while IFS= read -r -d '' fw; do
         /usr/bin/codesign "${SIGN_ARGS[@]}" "$fw"

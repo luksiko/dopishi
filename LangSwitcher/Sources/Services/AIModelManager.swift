@@ -240,15 +240,17 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         if let status = response?.statusCode, !(200...299).contains(status) {
             return "HTTP \(status)"
         }
-        if let expectedLength = response?.expectedContentLength, expectedLength > 0 {
-            guard let actualSize = Self.fileSize(at: path), actualSize == expectedLength else {
+        if let response, response.isIdentityContentEncoding, response.expectedContentLength > 0 {
+            guard let actualSize = Self.fileSize(at: path), actualSize == response.expectedContentLength else {
                 return "Incomplete model download"
             }
         }
         guard Self.hasGGUFHeader(at: path) else {
             return "Invalid GGUF model file"
         }
-        if let targetSHA256 = expectedSHA256?.lowercased() ?? Self.extractSHA256FromHTTPHeaders(response) {
+        let normalizedExpected = expectedSHA256?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let nonEmptyExpected = (normalizedExpected?.isEmpty == false) ? normalizedExpected : nil
+        if let targetSHA256 = nonEmptyExpected ?? Self.extractSHA256FromHTTPHeaders(response) {
             guard let actualSHA256 = Self.sha256Hex(ofFileAt: path), actualSHA256 == targetSHA256 else {
                 return "Checksum mismatch"
             }

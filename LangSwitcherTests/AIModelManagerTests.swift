@@ -370,7 +370,7 @@ final class AIModelManagerTests: XCTestCase {
         XCTAssertNil(AIModelManager.extractSHA256FromHTTPHeaders(shortEtagResp))
         XCTAssertNil(AIModelManager.validateDownloadedModel(at: modelURL.path, response: shortEtagResp, expectedSHA256: nil))
 
-        // 5. Truncated Content-Length fails
+        // 5. Truncated Content-Length fails for identity encoding
         let truncatedResp = HTTPURLResponse(
             url: url,
             statusCode: 200,
@@ -381,5 +381,17 @@ final class AIModelManagerTests: XCTestCase {
             AIModelManager.validateDownloadedModel(at: modelURL.path, response: truncatedResp, expectedSHA256: nil),
             "Incomplete model download"
         )
+
+        // 6. Compressed Content-Encoding ignores compressed Content-Length mismatch while still checking GGUF/SHA-256
+        let gzipResp = HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: [
+                "Content-Length": "\(payload.count - 128)",
+                "Content-Encoding": "gzip"
+            ]
+        )
+        XCTAssertNil(AIModelManager.validateDownloadedModel(at: modelURL.path, response: gzipResp, expectedSHA256: actualSHA))
     }
 }
