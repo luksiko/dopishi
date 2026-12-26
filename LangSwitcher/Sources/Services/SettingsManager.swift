@@ -161,13 +161,6 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// Language selection mode for voice dictation
-    @Published var dictationLanguageMode: DictationLanguageMode {
-        didSet {
-            defaults.set(dictationLanguageMode.rawValue, forKey: Keys.dictationLanguageMode)
-        }
-    }
-
     /// Activation format for voice dictation (hold-to-talk or press-to-toggle)
     @Published var dictationActivationMode: DictationActivationMode {
         didSet {
@@ -862,7 +855,6 @@ final class SettingsManager: ObservableObject {
         static let layoutSwitchKey = "layoutSwitchKey"
         static let dictationEnabled = "dictationEnabled"
         static let dictationKey = "dictationKey"
-        static let dictationLanguageMode = "dictationLanguageMode"
         static let dictationActivationMode = "dictationActivationMode"
         static let dictationLiveTyping = "dictationLiveTyping"
         static let dictationAIPunctuation = "dictationAIPunctuation"
@@ -965,9 +957,6 @@ final class SettingsManager: ObservableObject {
         } else {
             self.dictationEnabled = (resolvedDictationKey != .disabled)
         }
-
-        let savedDictationLanguageMode = defaults.string(forKey: Keys.dictationLanguageMode)
-        self.dictationLanguageMode = savedDictationLanguageMode.flatMap { DictationLanguageMode(rawValue: $0) } ?? .followLayout
 
         let savedDictationActivationMode = defaults.string(forKey: Keys.dictationActivationMode)
         self.dictationActivationMode = savedDictationActivationMode.flatMap { DictationActivationMode(rawValue: $0) } ?? .holdToTalk

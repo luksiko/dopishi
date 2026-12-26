@@ -5,16 +5,11 @@ import AVFoundation
 @MainActor
 final class DictationServiceTests: XCTestCase {
 
-    func testLocaleIdentifierFollowsLayoutLanguage() {
-        XCTAssertEqual(DictationService.localeIdentifier(forLayoutLanguageCode: "ru", mode: .followLayout), "ru-RU")
-        XCTAssertEqual(DictationService.localeIdentifier(forLayoutLanguageCode: "en", mode: .followLayout), "en-US")
-        XCTAssertEqual(DictationService.localeIdentifier(forLayoutLanguageCode: "uk", mode: .followLayout), "uk-UA")
-        XCTAssertEqual(DictationService.localeIdentifier(forLayoutLanguageCode: nil, mode: .followLayout), "en-US")
-    }
-
-    func testLocaleIdentifierRespectsExplicitOverride() {
-        XCTAssertEqual(DictationService.localeIdentifier(forLayoutLanguageCode: "en", mode: .russian), "ru-RU")
-        XCTAssertEqual(DictationService.localeIdentifier(forLayoutLanguageCode: "ru", mode: .english), "en-US")
+    func testCandidateSelectorMapsLayoutLanguageCodes() {
+        XCTAssertEqual(DictationCandidateSelector.localeIdentifier(forLayoutLanguageCode: "ru"), "ru-RU")
+        XCTAssertEqual(DictationCandidateSelector.localeIdentifier(forLayoutLanguageCode: "en"), "en-US")
+        XCTAssertEqual(DictationCandidateSelector.localeIdentifier(forLayoutLanguageCode: "uk"), "uk-UA")
+        XCTAssertEqual(DictationCandidateSelector.localeIdentifier(forLayoutLanguageCode: nil), "en-US")
     }
 
     func testDictationDeltaAppendAndRevision() {
@@ -257,6 +252,23 @@ final class DictationServiceTests: XCTestCase {
             validWordCount: 1
         )
         XCTAssertEqual(DictationCandidateSelector.pickBest(from: [ruGibberish, enValid]), enValid)
+
+        // Full valid Russian phrase must beat short hallucinated English snippet
+        let ruFull = DictationRecognitionCandidate(
+            localeID: "ru-RU",
+            transcript: "Если я на английской раскладке начинаю говорить на русском",
+            averageConfidence: 0.65,
+            validWordRatio: 1.0,
+            validWordCount: 8
+        )
+        let enShort = DictationRecognitionCandidate(
+            localeID: "en-US",
+            transcript: "yes go",
+            averageConfidence: 0.72,
+            validWordRatio: 1.0,
+            validWordCount: 2
+        )
+        XCTAssertEqual(DictationCandidateSelector.pickBest(from: [enShort, ruFull]), ruFull)
     }
 
     func testPunctuationGuardAcceptsPunctuationAndCasingOnly() {
