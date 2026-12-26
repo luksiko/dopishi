@@ -213,6 +213,10 @@ final class SettingsManager: ObservableObject {
     @Published var playSounds: Bool {
         didSet { defaults.set(playSounds, forKey: Keys.playSounds) }
     }
+
+    @Published var dictationPlaySounds: Bool {
+        didSet { defaults.set(dictationPlaySounds, forKey: Keys.dictationPlaySounds) }
+    }
     
     @Published var smartConversionMode: SmartConversionMode {
         didSet { defaults.set(smartConversionMode.rawValue, forKey: Keys.smartConversionMode) }
@@ -871,6 +875,7 @@ final class SettingsManager: ObservableObject {
         static let dictationLiveTyping = "dictationLiveTyping"
         static let dictationAIPunctuation = "dictationAIPunctuation"
         static let dictationEngineMode = "dictationEngineMode"
+        static let dictationPlaySounds = "dictationPlaySounds"
         static let hotkeyKeyCode = "hotkeyKeyCode"
         static let hotkeyModifiers = "hotkeyModifiers"
         static let launchAtLogin = "launchAtLogin"
@@ -1003,6 +1008,7 @@ final class SettingsManager: ObservableObject {
         }
         self.showNotifications = defaults.object(forKey: Keys.showNotifications) as? Bool ?? true
         self.playSounds = defaults.object(forKey: Keys.playSounds) as? Bool ?? true
+        self.dictationPlaySounds = defaults.object(forKey: Keys.dictationPlaySounds) as? Bool ?? true
         let savedSmartMode = defaults.object(forKey: Keys.smartConversionMode) as? Int
         self.smartConversionMode = SmartConversionMode(rawValue: savedSmartMode ?? 1) ?? .greedyLine // Default: greedy
         

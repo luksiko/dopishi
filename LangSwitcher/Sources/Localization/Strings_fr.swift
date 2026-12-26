@@ -194,6 +194,7 @@ enum Strings_fr {
         "dictation.liveTyping":                  "Saisir le texte en direct pendant la parole",
         "dictation.liveTyping.hint":             "Désactivé par défaut : affiche l’écoute/la transcription et insère le texte complet à la fin.",
         "dictation.aiPunctuation":               "Corriger la ponctuation avec l’IA locale",
+        "dictation.playSounds":                  "Émettre un son pour la dictée",
         "dictation.aiPunctuation.hint":          "Ajoute virgules, points, points d’interrogation et majuscules à la fin sans modifier vos mots. Nécessite un modèle d’IA local.",
         "dictation.hint.holdToTalk":             "Maintenez la touche de dictée en parlant, puis relâchez pour insérer le texte. Échap pour annuler.",
         "dictation.hint.toggle":                 "Appuyez une fois pour écouter, puis à nouveau pour arrêter et insérer le texte. Échap pour annuler.",

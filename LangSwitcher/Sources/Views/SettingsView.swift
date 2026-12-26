@@ -382,6 +382,9 @@ struct DictationSettingsTab: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
+                Toggle(l10n.t("dictation.playSounds"), isOn: $settingsManager.dictationPlaySounds)
+                    .disabled(!settingsManager.dictationEnabled)
+
                 Text(l10n.t(
                     settingsManager.dictationActivationMode == .holdToTalk &&
                     settingsManager.dictationKey != .capsLock

@@ -589,4 +589,11 @@ final class DictationServiceTests: XCTestCase {
         )
         XCTAssertTrue(qwenIT.prompt.contains("</think>"))
     }
+
+    func testShouldPlayFeedbackSoundFollowsPlaySoundsSetting() {
+        XCTAssertTrue(DictationService.shouldPlayFeedbackSound(playSounds: true, dictationPlaySounds: true))
+        XCTAssertFalse(DictationService.shouldPlayFeedbackSound(playSounds: false, dictationPlaySounds: true))
+        XCTAssertFalse(DictationService.shouldPlayFeedbackSound(playSounds: true, dictationPlaySounds: false))
+        XCTAssertFalse(DictationService.shouldPlayFeedbackSound(playSounds: false, dictationPlaySounds: false))
+    }
 }

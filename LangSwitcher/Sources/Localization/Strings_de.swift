@@ -196,6 +196,7 @@ enum Strings_de {
         "dictation.liveTyping": "Text während des Sprechens live einfügen",
         "dictation.liveTyping.hint": "Standardmäßig aus: zeigt Hören/Transkribieren an und fügt den gesamten Text nach dem Ende ein.",
         "dictation.aiPunctuation": "Zeichensetzung mit lokaler KI verbessern",
+        "dictation.playSounds": "Diktat-Signalton abspielen",
         "dictation.aiPunctuation.hint": "Fügt nach dem Diktat Kommas, Punkte, Fragezeichen und Großschreibung hinzu, ohne Wörter zu ändern. Erfordert ein lokales KI-Modell.",
         "dictation.hint.holdToTalk": "Diktattaste beim Sprechen gedrückt halten und loslassen, um den Text einzufügen. Esc zum Abbrechen.",
         "dictation.hint.toggle": "Einmal drücken zum Starten, erneut drücken zum Stoppen und Einfügen. Esc zum Abbrechen.",

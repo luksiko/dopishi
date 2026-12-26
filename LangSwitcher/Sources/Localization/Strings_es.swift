@@ -204,6 +204,7 @@ enum Strings_es {
         "dictation.liveTyping":           "Escribir texto en tiempo real al hablar",
         "dictation.liveTyping.hint":      "Desactivado por defecto: muestra el estado de escucha/transcripción e inserta el texto al finalizar.",
         "dictation.aiPunctuation":        "Mejorar puntuación con IA local",
+        "dictation.playSounds":           "Reproducir sonido de dictado",
         "dictation.aiPunctuation.hint":   "Añade comas, puntos, signos de interrogación y mayúsculas al terminar sin cambiar tus palabras. Requiere un modelo de IA local descargado.",
         "dictation.hint.holdToTalk":      "Mantén pulsada la tecla de dictado mientras hablas y suéltala para insertar el texto. Esc para cancelar.",
         "dictation.hint.toggle":          "Pulsa una vez para escuchar y otra vez para detener e insertar el texto. Esc para cancelar.",

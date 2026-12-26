@@ -857,7 +857,7 @@ final class DictationService {
             NSLog("[LangSwitcher] Dictation: listening via SFSpeechRecognizer fallback \(createdStreams.map(\.localeID))")
         }
         overlayPanel.showListening()
-        NSSound(named: "Tink")?.play()
+        playFeedbackSound(isStart: true)
 
         for stream in createdStreams {
             stream.task = stream.recognizer.recognitionTask(with: stream.request) { [weak self, weak stream] result, error in
@@ -966,7 +966,7 @@ final class DictationService {
             }
         }
         if isUsingWhisperSession || isUsingSpeechAnalyzerSession {
-            NSSound(named: "Pop")?.play()
+            playFeedbackSound(isStart: false)
             let samples = whisperAccumulator.snapshotSamples()
             whisperAccumulator.reset()
             let useWhisper = isUsingWhisperSession
@@ -1009,7 +1009,7 @@ final class DictationService {
             stream.request.endAudio()
         }
 
-        NSSound(named: "Pop")?.play()
+        playFeedbackSound(isStart: false)
 
         if didReceiveFinalResult || streams.allSatisfy(\.isDone) {
             refreshBestTranscript()
@@ -1371,6 +1371,38 @@ final class DictationService {
                 }
             }
         }
+    }
+
+    // MARK: - Feedback Sound
+
+    private lazy var beginFeedbackSound: NSSound? = Self.loadFeedbackSound(isStart: true)
+    private lazy var endFeedbackSound: NSSound? = Self.loadFeedbackSound(isStart: false)
+
+    static func shouldPlayFeedbackSound(playSounds: Bool, dictationPlaySounds: Bool = true) -> Bool {
+        playSounds && dictationPlaySounds
+    }
+
+    private static func loadFeedbackSound(isStart: Bool) -> NSSound? {
+        let soundPath = isStart
+            ? "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/begin_record.caf"
+            : "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/end_record.caf"
+        if let sound = NSSound(contentsOfFile: soundPath, byReference: true) {
+            sound.volume = 0.5
+            return sound
+        }
+        return NSSound(named: isStart ? "Tink" : "Pop")
+    }
+
+    private func playFeedbackSound(isStart: Bool) {
+        guard Self.shouldPlayFeedbackSound(
+            playSounds: SettingsManager.shared.playSounds,
+            dictationPlaySounds: SettingsManager.shared.dictationPlaySounds
+        ) else {
+            return
+        }
+        let sound = isStart ? beginFeedbackSound : endFeedbackSound
+        sound?.stop()
+        sound?.play()
     }
 }
 

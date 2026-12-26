@@ -196,6 +196,7 @@ enum Strings_en {
         "dictation.liveTyping":          "Type text live while speaking",
         "dictation.liveTyping.hint":     "Off by default: shows a listening/transcribing indicator and inserts the full text once you finish.",
         "dictation.aiPunctuation":       "Polish punctuation with local AI",
+        "dictation.playSounds":          "Play dictation sound",
         "dictation.aiPunctuation.hint":  "Adds commas, periods, question marks, and capitalization after dictation finishes without changing your words. Requires a downloaded local AI model.",
         "dictation.hint.holdToTalk":     "Hold the dictation key while speaking, then release to insert the transcribed text. Press Esc to cancel.",
         "dictation.hint.toggle":         "Press once to start listening, press again to stop and insert the transcribed text. Press Esc to cancel.",
