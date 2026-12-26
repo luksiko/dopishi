@@ -30,7 +30,7 @@ final class LocalizationManagerTests: XCTestCase {
     @MainActor
     func testKeyParityAcrossAllCatalogs() {
         let enKeys = Set(Strings_en.strings.keys)
-        XCTAssertEqual(enKeys.count, 631)
+        XCTAssertEqual(enKeys.count, 650)
 
         let catalogs: [(String, [String: String])] = [
             ("ru", Strings_ru.strings),
@@ -90,5 +90,25 @@ final class LocalizationManagerTests: XCTestCase {
         manager.currentLanguage = "de"
         // If an imaginary key doesn't exist in de or en, it returns raw key
         XCTAssertEqual(manager.t("non_existent_key_xyz"), "non_existent_key_xyz")
+    }
+
+    @MainActor
+    func testSidebarTabsCompleteAndLocalized() {
+        let combined = SettingsSidebarTab.mainTabs + SettingsSidebarTab.bottomTabs
+        XCTAssertEqual(combined.count, SettingsSidebarTab.allCases.count, "Every sidebar tab must be visible in mainTabs or bottomTabs")
+        XCTAssertEqual(Set(combined).count, combined.count, "Sidebar tabs must not contain duplicates")
+
+        let manager = LocalizationManager.shared
+        let original = manager.currentLanguage
+        defer { manager.currentLanguage = original }
+
+        for lang in LocalizationManager.availableLanguages {
+            manager.currentLanguage = lang.code
+            for tab in combined {
+                let title = manager.t(tab.titleKey)
+                XCTAssertNotEqual(title, tab.titleKey, "Missing translation for \(tab.titleKey) in \(lang.code)")
+                XCTAssertLessThanOrEqual(title.count, 16, "Sidebar tab '\(title)' (\(lang.code)) risks truncation")
+            }
+        }
     }
 }

@@ -166,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func systemDidWake() {
         guard ownsInstance else { return }
+        DictationService.shared.cancel()
         autoCorrectionService.checkHealth()
         layoutSwitcher.upgradeToEventTapIfNeeded()
         dictationSwitcher.upgradeToEventTapIfNeeded()
@@ -178,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         healthTimer?.invalidate()
+        DictationService.shared.cancel()
         AIInferenceEngine.shared.stop()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         if ownsInstance { autoCorrectionService.stop() }
@@ -226,9 +228,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     
     @objc private func layoutSwitchKeyChanged() {
         registerLayoutSwitchKey()
+        registerDictationKey()
     }
 
     func registerDictationKey() {
+        guard settingsManager.dictationEnabled else {
+            dictationSwitcher.unregister()
+            DictationService.shared.cancel()
+            return
+        }
+        if settingsManager.dictationKey != .disabled &&
+            settingsManager.dictationKey == settingsManager.layoutSwitchKey {
+            dictationSwitcher.unregister()
+            NSLog("[LangSwitcher] Dictation key conflicts with layout switch key (\(settingsManager.dictationKey.rawValue)); disabling dictation listener")
+            return
+        }
         dictationSwitcher.register(key: settingsManager.dictationKey) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }

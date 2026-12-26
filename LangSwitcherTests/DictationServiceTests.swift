@@ -48,6 +48,74 @@ final class DictationServiceTests: XCTestCase {
         let identical = DictationDelta.diff(from: "Тест", to: "Тест")
         XCTAssertEqual(identical.backspaceCount, 0)
         XCTAssertEqual(identical.insertion, "")
+
+        let unverifiedPunctuation = DictationDelta.diff(
+            from: "привет как",
+            to: "Привет, как дела",
+            verifiedBeforeCaret: nil
+        )
+        XCTAssertEqual(unverifiedPunctuation.backspaceCount, 0)
+        XCTAssertEqual(unverifiedPunctuation.insertion, " дела")
+
+        let unverifiedMultiStep = DictationDelta.diff(
+            from: "привет как дела",
+            to: "Привет, как дела сегодня",
+            verifiedBeforeCaret: nil
+        )
+        XCTAssertEqual(unverifiedMultiStep.backspaceCount, 0)
+        XCTAssertEqual(unverifiedMultiStep.insertion, " сегодня")
+
+        let rejectedTailOnlyMatch = DictationDelta.diff(
+            from: "Привет как",
+            to: "Привет мир",
+            verifiedBeforeCaret: "Другой текст как"
+        )
+        XCTAssertEqual(rejectedTailOnlyMatch.backspaceCount, 0)
+        XCTAssertEqual(rejectedTailOnlyMatch.insertion, "")
+
+        let trailingSpaceNoDoubleSpace = DictationDelta.diff(
+            from: "привет как ",
+            to: "Привет, как дела",
+            verifiedBeforeCaret: nil
+        )
+        XCTAssertEqual(trailingSpaceNoDoubleSpace.backspaceCount, 0)
+        XCTAssertEqual(trailingSpaceNoDoubleSpace.insertion, "дела")
+
+        let unverifiedShrunkWords = DictationDelta.diff(
+            from: "привет как дела",
+            to: "Привет, как",
+            verifiedBeforeCaret: nil
+        )
+        XCTAssertEqual(unverifiedShrunkWords.backspaceCount, 0)
+        XCTAssertEqual(unverifiedShrunkWords.insertion, "")
+
+        let longPrefix = String(repeating: "слово ", count: 35) + "конец" // > 180 chars
+        let longUpdated = String(repeating: "слово ", count: 35) + "финал"
+        let longWindow = String(longPrefix.suffix(200))
+        let longVerified = DictationDelta.diff(
+            from: longPrefix,
+            to: longUpdated,
+            verifiedBeforeCaret: longWindow
+        )
+        XCTAssertEqual(longVerified.backspaceCount, 5)
+        XCTAssertEqual(longVerified.insertion, "финал")
+    }
+
+    func testObjCExceptionCatcherCatchesNSException() {
+        var normalError: NSError?
+        let normalResult = LSRunCatchingObjCException({
+            _ = 1 + 1
+        }, &normalError)
+        XCTAssertTrue(normalResult)
+        XCTAssertNil(normalError)
+
+        var caughtError: NSError?
+        let caughtResult = LSRunCatchingObjCException({
+            NSException(name: .genericException, reason: "boom", userInfo: nil).raise()
+        }, &caughtError)
+        XCTAssertFalse(caughtResult)
+        XCTAssertNotNil(caughtError)
+        XCTAssertEqual(caughtError?.localizedDescription, "boom")
     }
 
     func testDictationCancelResetsToIdleSafely() {

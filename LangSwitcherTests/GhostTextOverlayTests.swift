@@ -62,8 +62,7 @@ final class GhostTextOverlayTests: XCTestCase {
     }
     func testRepeatedOverlayResizingDoesNotEnterWindowConstraintLoop() {
         let ghost = GhostTextOverlayController()
-        let popup = AutocompletionOverlayController()
-        defer { ghost.hide(); popup.hide() }
+        defer { ghost.hide() }
         let caret = CGRect(x: 200, y: 300, width: 2, height: 16)
         for index in 0..<40 {
             let suffix = index.isMultiple(of: 2) ? "llo" : "longer completion"
@@ -72,13 +71,6 @@ final class GhostTextOverlayTests: XCTestCase {
                 isCrossLayout: false, score: 100
             )
             ghost.show(candidate: candidate, suffix: suffix, caretRect: caret)
-            let candidates = (0..<(index % 4 + 1)).map { offset in
-                AutocompletionCandidate(word: "completion" + String(offset),
-                                        targetLayoutID: "com.apple.keylayout.US",
-                                        isCrossLayout: false, score: 100 - offset)
-            }
-            popup.show(candidates: candidates,
-                       caretRect: caret, acceptKeyHint: "Tab", onSelect: { _ in })
             // Existing tests only inspected controller state. Flush real AppKit
             // layout so repeated constraint invalidation also runs in regression tests.
             for window in NSApp.windows where window is NSPanel && window.isVisible {
@@ -91,8 +83,7 @@ final class GhostTextOverlayTests: XCTestCase {
             }
             RunLoop.main.run(until: Date().addingTimeInterval(0.005))
             XCTAssertEqual(ghost.currentSuffix, suffix)
-            XCTAssertEqual(popup.candidates.count, index % 4 + 1)
-            if index.isMultiple(of: 3) { ghost.hide(); popup.hide() }
+            if index.isMultiple(of: 3) { ghost.hide() }
         }
     }
 
@@ -113,17 +104,6 @@ final class GhostTextOverlayTests: XCTestCase {
             XCTAssertNil(AccessibilityService.normalizedCaretBounds(bounds, primaryScreenMaxY: 900,
                                                                    precedingCharacter: false))
         }
-    }
-
-    func testPopupHidesWhenCaretCannotBeMeasured() {
-        let popup = AutocompletionOverlayController()
-        let candidate = AutocompletionCandidate(word: "hello", targetLayoutID: "com.apple.keylayout.US")
-        popup.show(candidates: [candidate], caretRect: CGRect(x: 100, y: 200, width: 1, height: 18),
-                   acceptKeyHint: "Tab", onSelect: { _ in })
-        XCTAssertTrue(popup.isVisible)
-        popup.show(candidates: [candidate], caretRect: nil, acceptKeyHint: "Tab", onSelect: { _ in })
-        XCTAssertFalse(popup.isVisible)
-        XCTAssertNil(popup.selectedCandidate)
     }
 
     func testMarkerCaretFallbackWhenStandardRangesAreUnavailable() {
@@ -387,20 +367,17 @@ extension GhostTextOverlayTests {
 // MARK: - Ghost Text Stability Tests
 extension GhostTextOverlayTests {
     private func makeService(
-        popup: AutocompletionOverlayController? = nil,
         ghost: GhostTextOverlayController? = nil
-    ) -> (service: AutoCorrectionService, ghost: GhostTextOverlayController, popup: AutocompletionOverlayController) {
+    ) -> (service: AutoCorrectionService, ghost: GhostTextOverlayController) {
         let settings = SettingsManager.shared
-        let p = popup ?? AutocompletionOverlayController()
         let g = ghost ?? GhostTextOverlayController()
         let service = AutoCorrectionService(
             settingsManager: settings,
             textConverter: TextConverter(settingsManager: settings),
-            overlayController: p,
             ghostTextController: g,
             completionRefresh: AutocompletionRefresh()
         )
-        return (service, g, p)
+        return (service, g)
     }
 
     func testGeometryAnchoredAtCaret() {
@@ -427,7 +404,7 @@ extension GhostTextOverlayTests {
     }
 
     func testStaleRequestDoesNotDismissNewSuggestion() {
-        let (service, ghost, _) = makeService()
+        let (service, ghost) = makeService()
         defer { service.stop() }
         
         let req1 = UUID()
@@ -462,7 +439,7 @@ extension GhostTextOverlayTests {
     }
 
     func testFieldSwitchInvalidatesGhost() {
-        let (service, ghost, _) = makeService()
+        let (service, ghost) = makeService()
         defer { service.stop() }
         
         let req = UUID()
@@ -486,7 +463,7 @@ extension GhostTextOverlayTests {
     }
 
     func testTypeAheadLettersSpacesPunctuation() {
-        let (service, ghost, _) = makeService()
+        let (service, ghost) = makeService()
         defer { service.stop() }
         
         let req = UUID()
@@ -540,7 +517,7 @@ extension GhostTextOverlayTests {
     }
 
     func testTypeAheadCaseInsensitive() {
-        let (service, _, _) = makeService()
+        let (service, _) = makeService()
         defer { service.stop() }
 
         let req = UUID()
@@ -562,7 +539,7 @@ extension GhostTextOverlayTests {
     }
 
     func testEscapeDuringStreamCancelsPermanently() throws {
-        let (service, ghost, _) = makeService()
+        let (service, ghost) = makeService()
         defer { service.stop() }
         
         let req = UUID()
@@ -601,7 +578,7 @@ extension GhostTextOverlayTests {
     }
 
     func testPrefixInvarianceEnforced() {
-        let (service, ghost, _) = makeService()
+        let (service, ghost) = makeService()
         defer { service.stop() }
         
         let req = UUID()
@@ -644,7 +621,7 @@ extension GhostTextOverlayTests {
     }
 
     func testBackgroundExtensionPrefixInvariance() {
-        let (service, ghost, _) = makeService()
+        let (service, ghost) = makeService()
         defer { service.stop() }
         
         let req1 = UUID()
@@ -686,7 +663,7 @@ extension GhostTextOverlayTests {
     }
 
     func testTypeAheadWithLeadingWhitespaceNormalization() {
-        let (service, ghost, _) = makeService()
+        let (service, ghost) = makeService()
         defer { service.stop() }
         
         let req = UUID()
@@ -741,7 +718,7 @@ extension GhostTextOverlayTests {
     }
 
     func testStaleFailedRequestDoesNotDismissNewSuggestion() {
-        let (service, ghost, _) = makeService()
+        let (service, ghost) = makeService()
         defer { service.stop() }
 
         let req1 = UUID()
@@ -772,7 +749,7 @@ extension GhostTextOverlayTests {
     }
 
     func testTypeAheadPreservedAfterPartialPhraseAcceptance() {
-        let (service, ghost, _) = makeService()
+        let (service, ghost) = makeService()
         defer { service.stop() }
 
         let req = UUID()
@@ -955,30 +932,21 @@ extension GhostTextOverlayTests {
 
         // Same position -> false
         XCTAssertFalse(GhostTextOverlayController.hasCaretAdvanced(from: stale, to: stale))
-        XCTAssertFalse(AutocompletionOverlayController.hasCaretAdvanced(from: stale, to: stale))
 
         // Moved backwards (to the left) -> false
         let backward = CGRect(x: 90, y: 200, width: 2, height: 16)
         XCTAssertFalse(GhostTextOverlayController.hasCaretAdvanced(from: stale, to: backward))
-        XCTAssertFalse(AutocompletionOverlayController.hasCaretAdvanced(from: stale, to: backward))
 
         // Advanced to the right -> true
         let advanced = CGRect(x: 160, y: 200, width: 2, height: 16)
         XCTAssertTrue(GhostTextOverlayController.hasCaretAdvanced(from: stale, to: advanced))
-        XCTAssertTrue(AutocompletionOverlayController.hasCaretAdvanced(from: stale, to: advanced))
 
         // Line wrap (vertical change >= 4) -> true
         let nextLine = CGRect(x: 20, y: 220, width: 2, height: 16)
         XCTAssertTrue(GhostTextOverlayController.hasCaretAdvanced(from: stale, to: nextLine))
-        XCTAssertTrue(AutocompletionOverlayController.hasCaretAdvanced(from: stale, to: nextLine))
 
         // Stale anchor nil -> true if valid
         XCTAssertTrue(GhostTextOverlayController.hasCaretAdvanced(from: nil, to: advanced))
-        XCTAssertTrue(AutocompletionOverlayController.hasCaretAdvanced(from: nil, to: advanced))
-
-        // Coarse field rect -> rejected by AutocompletionOverlayController
-        let fieldRect = CGRect(x: 100, y: 200, width: 300, height: 100)
-        XCTAssertFalse(AutocompletionOverlayController.hasCaretAdvanced(from: stale, to: fieldRect))
     }
 
     func testContinuationWaitsForCaretAdvanceBeforeDisplaying() async throws {
@@ -1009,37 +977,6 @@ extension GhostTextOverlayTests {
 
         XCTAssertTrue(ghost.isVisible)
         XCTAssertEqual(ghost.lastCaretRect, advanced)
-    }
-
-    func testOverlayControllerContinuationWaitsForCaretAdvance() async throws {
-        let popup = AutocompletionOverlayController()
-        defer { popup.hide() }
-
-        let stale = CGRect(x: 100, y: 200, width: 2, height: 16)
-        let advanced = CGRect(x: 160, y: 200, width: 2, height: 16)
-        var currentReported = stale
-
-        let cand = AutocompletionCandidate(word: "мир", targetLayoutID: "com.apple.keylayout.Russian")
-        popup.showContinuation(
-            candidates: [cand],
-            staleAnchor: stale,
-            acceptKeyHint: "Tab",
-            caretProvider: { currentReported },
-            isCurrent: { true },
-            onSelect: { _ in }
-        )
-
-        // Popup must NOT be visible while caret is stale
-        XCTAssertFalse(popup.isVisible)
-
-        // Caret now advances
-        currentReported = advanced
-
-        // Wait for polling task
-        try await Task.sleep(nanoseconds: 50_000_000)
-
-        XCTAssertTrue(popup.isVisible)
-        XCTAssertEqual(popup.pendingCaretAnchor, advanced)
     }
 
     func testGhostTextDisplayOnLightAndDarkBackground() {
@@ -1304,7 +1241,7 @@ extension GhostTextOverlayTests {
     }
 
     func testTypeAheadRetainsExistingSuggestionTargetWhenOverlayIsDisplayed() {
-        let (service, ghost, _) = makeService()
+        let (service, ghost) = makeService()
         defer { service.stop() }
 
         let req = UUID()

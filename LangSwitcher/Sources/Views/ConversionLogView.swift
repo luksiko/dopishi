@@ -8,6 +8,7 @@ struct ConversionLogView: View {
     @EnvironmentObject var settingsManager: SettingsManager
     @EnvironmentObject var l10n: LocalizationManager
     @State private var showClearConfirmation = false
+    @State private var showResetStatsAlert = false
 
     private let dateFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -28,13 +29,27 @@ struct ConversionLogView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // ── Activity Summary Cards ──────────────────────────────
-            HStack(spacing: 12) {
+            // ── Unified Productivity & Activity Summary ─────────────
+            TimeSavedBanner()
+
+            HStack(spacing: 10) {
+                statCard(
+                    title: l10n.t("ai.stats.savedChars"),
+                    value: settingsManager.savedCharactersCount.formatted(),
+                    icon: "character.cursor.ibeam",
+                    color: .blue
+                )
+                statCard(
+                    title: l10n.t("ai.stats.savedClicks"),
+                    value: settingsManager.savedClicksCount.formatted(),
+                    icon: "hand.tap",
+                    color: .teal
+                )
                 statCard(
                     title: l10n.t("stats.conversions"),
                     value: "\(settingsManager.conversionCount)",
                     icon: "arrow.triangle.2.circlepath",
-                    color: .blue
+                    color: .indigo
                 )
                 statCard(
                     title: l10n.t("stats.recoveries"),
@@ -48,6 +63,28 @@ struct ConversionLogView: View {
                     icon: "sparkles",
                     color: .green
                 )
+            }
+
+            HStack {
+                Spacer()
+                Button(role: .destructive) {
+                    showResetStatsAlert = true
+                } label: {
+                    Text(l10n.t("ai.stats.reset"))
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .confirmationDialog(
+                    l10n.t("ai.stats.resetConfirm"),
+                    isPresented: $showResetStatsAlert,
+                    titleVisibility: .visible
+                ) {
+                    Button(l10n.t("ai.stats.reset"), role: .destructive) {
+                        settingsManager.resetStatistics()
+                    }
+                    Button(l10n.t("common.cancel"), role: .cancel) {}
+                }
             }
             .padding(.bottom, 2)
 

@@ -52,7 +52,6 @@ final class AutoCorrectionService {
     private let accessibilityService: AccessibilityService
     private let spellCheckService: SpellCheckService
     private let autocompletionEngine: AutocompletionEngine
-    private let overlayController: AutocompletionOverlayController
     private let ghostTextController: GhostTextOverlayController
     private let fieldAnchorController: FieldAnchorOverlayController
     typealias AcceptanceHandler = (AutocompletionCandidate, Bool, Bool, CGEvent?) -> Bool
@@ -108,7 +107,6 @@ final class AutoCorrectionService {
          accessibilityService: AccessibilityService = AccessibilityService(),
          spellCheckService: SpellCheckService = .shared,
          autocompletionEngine: AutocompletionEngine? = nil,
-         overlayController: AutocompletionOverlayController? = nil,
          ghostTextController: GhostTextOverlayController? = nil,
          fieldAnchorController: FieldAnchorOverlayController? = nil,
          adaptiveStore: AutocompletionAdaptiveStore? = nil,
@@ -123,7 +121,6 @@ final class AutoCorrectionService {
         let store = adaptiveStore ?? .shared
         self.adaptiveStore = store
         self.autocompletionEngine = autocompletionEngine ?? AutocompletionEngine(spellCheckService: spellCheckService, adaptiveStore: store)
-        self.overlayController = overlayController ?? AutocompletionOverlayController()
         self.ghostTextController = ghostTextController ?? GhostTextOverlayController()
         self.fieldAnchorController = fieldAnchorController ?? FieldAnchorOverlayController()
         
@@ -263,7 +260,6 @@ final class AutoCorrectionService {
             start()
         case .enable:
             wordBuffer = ""
-            overlayController.hide()
             if let tap = eventTap { CGEvent.tapEnable(tap: tap, enable: true) }
             if isRunning {
                 ServiceStatus.shared.state = .running
@@ -290,7 +286,6 @@ final class AutoCorrectionService {
         phraseContinuationAnchor = nil
         physicalInputRevision &+= 1
         cancelActiveCorrectionAndFlush()
-        overlayController.hide()
         ghostTextController.hide()
         activeGhostState = nil
         currentAIRequestId = nil
@@ -373,9 +368,6 @@ final class AutoCorrectionService {
         accessibilityService.confirmPendingPasteBeforeInput()
         physicalInputRevision &+= 1
         accessibilityService.invalidateExtractionCache(reason: .mouseClick)
-        if overlayController.isVisible && overlayController.containsPoint(NSEvent.mouseLocation) {
-            return
-        }
         wordBuffer = ""
         recentTextBuffer = ""
         previousWord = nil
@@ -611,8 +603,8 @@ final class AutoCorrectionService {
     func interceptKeyIfOverlayVisible(event: CGEvent) -> Bool {
         accessibilityService.confirmPendingPasteBeforeInput()
         physicalInputRevision &+= 1
-        let isOverlayActive = overlayController.isVisible || ghostTextController.isVisible
-            || (phraseContinuationAnchor != nil && (ghostTextController.currentCandidate != nil || !overlayController.candidates.isEmpty))
+        let isOverlayActive = ghostTextController.isVisible
+            || (phraseContinuationAnchor != nil && ghostTextController.currentCandidate != nil)
             || activeGhostState != nil
         guard isOverlayActive else {
             let key = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
@@ -629,25 +621,17 @@ final class AutoCorrectionService {
         let isAcceptShortcut = settingsManager.isAutocompletionAcceptKey(keyCode: keyCode, flags: flags)
             || settingsManager.isAutocompletionAcceptAllKey(keyCode: keyCode, flags: flags)
             || settingsManager.isAutocompletionAcceptNextWordKey(keyCode: keyCode, flags: flags)
-        let isNumberShortcut: Bool = {
-            guard settingsManager.autoCompletionUseNumberShortcuts
-                && (overlayController.isVisible || (phraseContinuationAnchor != nil && !overlayController.candidates.isEmpty)) else { return false }
-            let hasCommandOnly = flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]) == .maskCommand
-            guard hasCommandOnly else { return false }
-            return [0x12, 0x13, 0x14, 0x15, 0x17].contains(keyCode)
-        }()
 
         // If a previous completion paste is still awaiting AX confirmation, allow an incoming
         // accept shortcut (e.g. a second consecutive Tab) to finalize the pending paste first
         // instead of failing the isProcessingCorrection guard and leaking Tab to the host app.
-        if isProcessingCorrection && (isAcceptShortcut || isNumberShortcut) && accessibilityService.hasPendingPaste {
+        if isProcessingCorrection && isAcceptShortcut && accessibilityService.hasPendingPaste {
             accessibilityService.finalizePendingPaste()
         }
         guard !isProcessingCorrection else { return false }
         let nonModFlags = flags.intersection([.maskCommand, .maskAlternate, .maskControl])
-        let noModifierFlags = flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift])
         
-        // 1. Escape: dismiss overlay & ghost text, snooze suggestions if configured.
+        // 1. Escape: dismiss ghost text, snooze suggestions if configured.
         // A subsequent Escape when overlay is hidden passes through to the active application.
         if keyCode == 0x35 && nonModFlags.isEmpty {
             switch settingsManager.autoCompletionEscapeAction {
@@ -660,39 +644,10 @@ final class AutoCorrectionService {
             dismissAutocompletion(hideFieldAnchor: false)
             return true
         }
-        
-        // 2. Up Arrow: navigate up in HUD
-        if keyCode == 0x7E && nonModFlags.isEmpty && overlayController.isVisible {
-            overlayController.selectPrevious()
-            return true
-        }
-        
-        // 3. Down Arrow: navigate down in HUD
-        if keyCode == 0x7D && nonModFlags.isEmpty && overlayController.isVisible {
-            overlayController.selectNext()
-            return true
-        }
-        
-        // 4. Number shortcuts ⌘1–⌘5 (matching UI label; plain digits 1–5 pass through to the editor)
-        if isNumberShortcut && overlayController.isVisible {
-            let numberKeyCodes: [UInt16: Int] = [
-                0x12: 0, // 1
-                0x13: 1, // 2
-                0x14: 2, // 3
-                0x15: 3, // 4
-                0x17: 4  // 5
-            ]
-            if let index = numberKeyCodes[keyCode], index < overlayController.candidates.count {
-                let candidate = overlayController.candidates[index]
-                return submitCandidate(candidate, appendSpace: false, entirePhrase: true, failureEvent: event)
-            }
-        }
 
-        // 4.5. Standard / Configured Accept Next Word Key: ⌥→ (Option + Right Arrow)
+        // 2. Standard / Configured Accept Next Word Key: ⌥→ (Option + Right Arrow)
         if settingsManager.isAutocompletionAcceptNextWordKey(keyCode: keyCode, flags: flags) {
-            let candidate = overlayController.selectedCandidate
-                ?? overlayController.candidates.first
-                ?? ghostTextController.currentCandidate
+            let candidate = ghostTextController.currentCandidate
                 ?? (activeGhostState.map { state in
                     AutocompletionCandidate(
                         word: wordBuffer.isEmpty ? state.remainingSuffix : (wordBuffer + state.remainingSuffix),
@@ -707,11 +662,9 @@ final class AutoCorrectionService {
             }
         }
         
-        // 5. Configured Accept ALL Key (e.g. ⌘§, Shift+Tab, Option+Tab, Cmd+Return)
+        // 3. Configured Accept ALL Key (e.g. ⌘§, Shift+Tab, Option+Tab, Cmd+Return)
         if settingsManager.isAutocompletionAcceptAllKey(keyCode: keyCode, flags: flags) {
-            let candidate = overlayController.selectedCandidate
-                ?? overlayController.candidates.first
-                ?? ghostTextController.currentCandidate
+            let candidate = ghostTextController.currentCandidate
                 ?? (activeGhostState.map { state in
                     AutocompletionCandidate(
                         word: wordBuffer.isEmpty ? state.remainingSuffix : (wordBuffer + state.remainingSuffix),
@@ -725,11 +678,9 @@ final class AutoCorrectionService {
             }
         }
 
-        // 6. Configured Accept next word / entire phrase Key (e.g. Tab, Space, Enter, Right Arrow)
+        // 4. Configured Accept next word / entire phrase Key (e.g. Tab, Space, Enter, Right Arrow)
         if settingsManager.isAutocompletionAcceptKey(keyCode: keyCode, flags: flags) {
-            let candidate = overlayController.selectedCandidate
-                ?? overlayController.candidates.first
-                ?? ghostTextController.currentCandidate
+            let candidate = ghostTextController.currentCandidate
                 ?? (activeGhostState.map { state in
                     AutocompletionCandidate(
                         word: wordBuffer.isEmpty ? state.remainingSuffix : (wordBuffer + state.remainingSuffix),
@@ -769,7 +720,6 @@ final class AutoCorrectionService {
         guard let firstChar = state.remainingSuffix.first else {
             activeGhostState = nil
             ghostTextController.hide()
-            overlayController.hide()
             Task { await AILocalEngine.shared.resetStitch() }
             return false
         }
@@ -782,7 +732,6 @@ final class AutoCorrectionService {
                   (nextChar == char || nextChar.lowercased() == char.lowercased()) else {
                 activeGhostState = nil
                 ghostTextController.hide()
-                overlayController.hide()
                 dismissSuggestionsOnly()
                 scheduleAIDebounce()
                 Task { await AILocalEngine.shared.resetStitch() }
@@ -793,7 +742,6 @@ final class AutoCorrectionService {
             guard matches else {
                 activeGhostState = nil
                 ghostTextController.hide()
-                overlayController.hide()
                 dismissSuggestionsOnly()
                 scheduleAIDebounce()
                 Task { await AILocalEngine.shared.resetStitch() }
@@ -827,7 +775,6 @@ final class AutoCorrectionService {
         if state.remainingSuffix.isEmpty {
             activeGhostState = nil
             ghostTextController.hide()
-            overlayController.hide()
             dismissSuggestionsOnly()
             scheduleAIDebounce()
             Task { await AILocalEngine.shared.resetStitch() }
@@ -851,33 +798,14 @@ final class AutoCorrectionService {
         state.caretRect = currentCaret
         self.activeGhostState = state
 
-        let displayMode = settingsManager.autoCompletionDisplayMode
-        if displayMode == .ghostText || displayMode == .both {
-            ghostTextController.show(
-                candidate: updatedCandidate,
-                suffix: state.remainingSuffix,
-                caretRect: currentCaret,
-                fieldRect: bounds?.fieldRect ?? ghostTextController.lastFieldRect,
-                caretProvider: { [weak self] in self?.accessibilityService.caretScreenRect(preferCache: false) },
-                lineSpacing: accessibilityService.focusedLineSpacing()
-            )
-        }
-
-        if (displayMode == .popup || displayMode == .both) && overlayController.isVisible {
-            let hint = settingsManager.autoCompletionAcceptKey.shortcutHint(
-                customKeyCode: settingsManager.autoCompletionCustomKeyCode,
-                customModifiers: settingsManager.autoCompletionCustomModifiers
-            )
-            overlayController.show(
-                candidates: [updatedCandidate],
-                caretRect: currentCaret,
-                acceptKeyHint: hint,
-                caretProvider: { [weak self] in self?.accessibilityService.caretScreenRect(preferCache: true) },
-                onSelect: { [weak self] candidate in
-                    self?.acceptCandidate(candidate, appendSpace: false, entirePhrase: true)
-                }
-            )
-        }
+        ghostTextController.show(
+            candidate: updatedCandidate,
+            suffix: state.remainingSuffix,
+            caretRect: currentCaret,
+            fieldRect: bounds?.fieldRect ?? ghostTextController.lastFieldRect,
+            caretProvider: { [weak self] in self?.accessibilityService.caretScreenRect(preferCache: false) },
+            lineSpacing: accessibilityService.focusedLineSpacing()
+        )
 
         let wordCount = state.remainingSuffix.split(separator: " ").count
         if wordCount <= 2 {
@@ -978,7 +906,6 @@ final class AutoCorrectionService {
         if flags.contains(.maskCommand) || flags.contains(.maskControl) {
             accessibilityService.invalidateExtractionCache(reason: .navigationKey(keyCode: keyCode))
             wordBuffer = ""
-            overlayController.hide()
             ghostTextController.hide()
             activeGhostState = nil
             currentAIRequestId = nil
@@ -1234,7 +1161,6 @@ final class AutoCorrectionService {
         suggestionTarget = nil
         phraseContinuationAnchor = nil
         lastCaretContext = nil
-        overlayController.hide()
         ghostTextController.hide()
         WordAlternativesController.shared.hide()
         ThesaurusController.shared.hide()
@@ -1585,8 +1511,6 @@ final class AutoCorrectionService {
             }
         }
 
-        let displayMode = settingsManager.autoCompletionDisplayMode
-
         // Check focus & gate if focused element is present (block password managers & excluded apps even when role is nil)
         let frontmostBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let excludedIDs = Set(settingsManager.excludedAppBundleIDs)
@@ -1717,41 +1641,18 @@ final class AutoCorrectionService {
             hasScreenContext: hasScreenContext
         )
 
-        if displayMode == .ghostText || displayMode == .both {
-            ghostTextController.show(
-                candidate: aiCandidate,
-                suffix: effectiveRemainingSuffix,
-                caretRect: liveCaret,
-                fieldRect: bounds?.fieldRect,
-                caretProvider: { [weak self] in self?.accessibilityService.caretScreenRect(preferCache: true) },
-                lineSpacing: accessibilityService.focusedLineSpacing()
-            )
-        }
-
-        if displayMode == .popup || displayMode == .both {
-            let hint = settingsManager.autoCompletionAcceptKey.shortcutHint(
-                customKeyCode: settingsManager.autoCompletionCustomKeyCode,
-                customModifiers: settingsManager.autoCompletionCustomModifiers
-            )
-            var newCandidates = [aiCandidate]
-            for c in overlayController.candidates where c.word != aiCandidate.word {
-                newCandidates.append(c)
-            }
-            overlayController.show(
-                candidates: Array(newCandidates.prefix(settingsManager.autoCompletionMaxSuggestions)),
-                caretRect: liveCaret,
-                acceptKeyHint: hint,
-                caretProvider: { [weak self] in self?.accessibilityService.caretScreenRect() },
-                onSelect: { [weak self] candidate in
-                    self?.acceptCandidate(candidate, appendSpace: false, entirePhrase: true)
-                }
-            )
-        }
+        ghostTextController.show(
+            candidate: aiCandidate,
+            suffix: effectiveRemainingSuffix,
+            caretRect: liveCaret,
+            fieldRect: bounds?.fieldRect,
+            caretProvider: { [weak self] in self?.accessibilityService.caretScreenRect(preferCache: true) },
+            lineSpacing: accessibilityService.focusedLineSpacing()
+        )
     }
 
     func updateAutocompletion(force: Bool = false) {
         // Dictionary single-word autocompletion is disabled; only AI completions (words & phrases) are used.
-        overlayController.hide()
         if !settingsManager.isAIAllowed && phraseContinuationAnchor == nil {
             ghostTextController.hide()
         }
@@ -1764,7 +1665,7 @@ final class AutoCorrectionService {
     func acceptCandidate(_ candidate: AutocompletionCandidate, appendSpace: Bool, entirePhrase: Bool = true,
                          failureEvent: CGEvent? = nil) -> Bool {
         guard !isProcessingCorrection,
-              !wordBuffer.isEmpty || phraseContinuationAnchor != nil || ghostTextController.isVisible || overlayController.isVisible || activeGhostState != nil else {
+              !wordBuffer.isEmpty || phraseContinuationAnchor != nil || ghostTextController.isVisible || activeGhostState != nil else {
             dismissAutocompletion()
             return false
         }
@@ -1847,7 +1748,6 @@ final class AutoCorrectionService {
         let acceptedWord = insertionText.trimmingCharacters(in: .whitespaces)
         self.previousWord = acceptedWord.lowercased()
 
-        let displayMode = self.settingsManager.autoCompletionDisplayMode
         let anchorCaret = self.activeGhostState?.caretRect ?? self.accessibilityService.caretScreenRect(preferCache: true)
         if let remaining = remainingPhrase, !remaining.isEmpty {
             self.phraseContinuationAnchor = insertionText
@@ -1892,45 +1792,19 @@ final class AutoCorrectionService {
                 caretRect: estimatedCaret ?? anchorCaret ?? .zero,
                 creationDate: Date()
             )
-            if displayMode == .ghostText || displayMode == .both {
-                self.ghostTextController.showContinuation(
-                    candidate: remainingCandidate,
-                    suffix: remaining,
-                    staleAnchor: anchorCaret,
-                    estimatedCaret: estimatedCaret,
-                    bundleID: frontmostBundleID,
-                    caretProvider: { [weak self] in self?.accessibilityService.caretScreenRect(preferCache: false) },
-                    isCurrent: { [weak self] in
-                        guard let self, self.phraseContinuationAnchor == insertionText else { return false }
-                        return self.accessibilityService.isCurrentReplacementTarget(validTarget)
-                    },
-                    lineSpacing: self.accessibilityService.focusedLineSpacing()
-                )
-            } else {
-                self.ghostTextController.hide()
-            }
-            if displayMode == .popup || displayMode == .both {
-                let hint = self.settingsManager.autoCompletionAcceptKey.shortcutHint(
-                    customKeyCode: self.settingsManager.autoCompletionCustomKeyCode,
-                    customModifiers: self.settingsManager.autoCompletionCustomModifiers
-                )
-                self.overlayController.showContinuation(
-                    candidates: [remainingCandidate],
-                    staleAnchor: anchorCaret,
-                    estimatedCaret: estimatedCaret,
-                    acceptKeyHint: hint,
-                    caretProvider: { [weak self] in self?.accessibilityService.caretScreenRect(preferCache: false) },
-                    isCurrent: { [weak self] in
-                        guard let self, self.phraseContinuationAnchor == insertionText else { return false }
-                        return self.accessibilityService.isCurrentReplacementTarget(validTarget)
-                    },
-                    onSelect: { [weak self] cand in
-                        self?.acceptCandidate(cand, appendSpace: false, entirePhrase: true)
-                    }
-                )
-            } else {
-                self.overlayController.hide()
-            }
+            self.ghostTextController.showContinuation(
+                candidate: remainingCandidate,
+                suffix: remaining,
+                staleAnchor: anchorCaret,
+                estimatedCaret: estimatedCaret,
+                bundleID: frontmostBundleID,
+                caretProvider: { [weak self] in self?.accessibilityService.caretScreenRect(preferCache: false) },
+                isCurrent: { [weak self] in
+                    guard let self, self.phraseContinuationAnchor == insertionText else { return false }
+                    return self.accessibilityService.isCurrentReplacementTarget(validTarget)
+                },
+                lineSpacing: self.accessibilityService.focusedLineSpacing()
+            )
         } else {
             self.dismissAutocompletion()
         }
@@ -1987,8 +1861,7 @@ final class AutoCorrectionService {
                        GhostTextOverlayController.hasCaretAdvanced(from: staleAnchor, to: bounds.caret) {
                         let liveCaret = bounds.caret
                         self.activeGhostState?.caretRect = liveCaret
-                        if displayMode == .ghostText || displayMode == .both,
-                           let currentCand = self.ghostTextController.currentCandidate {
+                        if let currentCand = self.ghostTextController.currentCandidate {
                             self.ghostTextController.show(
                                 candidate: currentCand,
                                 suffix: remaining,
@@ -1996,28 +1869,6 @@ final class AutoCorrectionService {
                                 fieldRect: bounds.fieldRect,
                                 caretProvider: { [weak self] in self?.accessibilityService.caretScreenRect(preferCache: false) },
                                 lineSpacing: self.accessibilityService.focusedLineSpacing()
-                            )
-                        }
-                        if (displayMode == .popup || displayMode == .both) {
-                            let remainingCand = AutocompletionCandidate(
-                                word: remaining,
-                                targetLayoutID: candidate.targetLayoutID,
-                                isCrossLayout: false,
-                                score: candidate.score,
-                                hasScreenContext: candidate.hasScreenContext
-                            )
-                            let hint = self.settingsManager.autoCompletionAcceptKey.shortcutHint(
-                                customKeyCode: self.settingsManager.autoCompletionCustomKeyCode,
-                                customModifiers: self.settingsManager.autoCompletionCustomModifiers
-                            )
-                            self.overlayController.show(
-                                candidates: self.overlayController.candidates.isEmpty ? [remainingCand] : self.overlayController.candidates,
-                                caretRect: liveCaret,
-                                acceptKeyHint: hint,
-                                caretProvider: { [weak self] in self?.accessibilityService.caretScreenRect(preferCache: false) },
-                                onSelect: { [weak self] cand in
-                                    self?.acceptCandidate(cand, appendSpace: false, entirePhrase: true)
-                                }
                             )
                         }
                     }

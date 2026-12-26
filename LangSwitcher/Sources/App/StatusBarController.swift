@@ -302,15 +302,35 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             menu.addItem(NSMenuItem.separator())
         }
 
+        // ── 1b. Compact Status Header ───────────────────────────────
+        let statusTitle: String
+        if settingsManager.isTemporarilyPaused {
+            let remainingMinutes = max(1, Int(ceil((settingsManager.temporaryPauseUntil?.timeIntervalSinceNow ?? 0) / 60.0)))
+            statusTitle = l10n.t("menu.statusPaused").replacingOccurrences(of: "%d", with: "\(remainingMinutes)")
+        } else {
+            let shortHotkey = settingsManager.useDoubleShift ? "⇧⇧" : settingsManager.hotkeyDescription
+            statusTitle = l10n.t("menu.statusActive").replacingOccurrences(of: "%@", with: shortHotkey)
+        }
+        let statusItemHeader = NSMenuItem(title: statusTitle, action: nil, keyEquivalent: "")
+        statusItemHeader.isEnabled = false
+        statusItemHeader.attributedTitle = NSAttributedString(
+            string: statusTitle,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+                .foregroundColor: NSColor.secondaryLabelColor
+            ]
+        )
+        menu.addItem(statusItemHeader)
+        menu.addItem(NSMenuItem.separator())
+
         // ── 2. App Context & Active Control ─────────────────────────
         if let app = currentTargetApp, let bundleID = app.bundleIdentifier {
             let appName = app.localizedName ?? bundleID
             let isExcluded = settingsManager.isAppExcluded(bundleID: bundleID)
-            let title = isExcluded
-                ? l10n.t("menu.appDisabled").replacingOccurrences(of: "%@", with: appName)
-                : l10n.t("menu.appActive").replacingOccurrences(of: "%@", with: appName)
+            let title = l10n.t("menu.appActive").replacingOccurrences(of: "%@", with: appName)
             let appItem = NSMenuItem(title: title, action: #selector(toggleCurrentAppExclusion(_:)), keyEquivalent: "")
             appItem.target = self
+            appItem.state = isExcluded ? .off : .on
             appItem.representedObject = bundleID
             menu.addItem(appItem)
         }
@@ -329,10 +349,27 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         menu.addItem(NSMenuItem.separator())
 
-        // ── 3. Core Status & Toggles ────────────────────────────────
-        // AI suggestions toggle
+        // ── 3. Core Feature Toggles (Matching Settings Tabs) ────────
+        let autoCorrectItem = NSMenuItem(
+            title: l10n.t("settings.tab.autoCorrection"),
+            action: #selector(toggleAutoCorrection),
+            keyEquivalent: ""
+        )
+        autoCorrectItem.target = self
+        autoCorrectItem.state = settingsManager.autoCorrectionEnabled ? .on : .off
+        menu.addItem(autoCorrectItem)
+
+        let completionsItem = NSMenuItem(
+            title: l10n.t("settings.tab.completions"),
+            action: #selector(toggleAutoCompletion),
+            keyEquivalent: ""
+        )
+        completionsItem.target = self
+        completionsItem.state = settingsManager.autoCompletionEnabled ? .on : .off
+        menu.addItem(completionsItem)
+
         let aiToggleItem = NSMenuItem(
-            title: l10n.t("menu.aiAssistant"),
+            title: l10n.t("settings.tab.ai"),
             action: #selector(toggleAIAssistant),
             keyEquivalent: ""
         )
@@ -340,44 +377,59 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         aiToggleItem.state = settingsManager.aiPredictiveEnabled ? .on : .off
         menu.addItem(aiToggleItem)
 
-        // Compact Layouts Submenu with active codes
+        let dictationBaseTitle = l10n.t("settings.tab.dictation")
+        let dictationTitle = settingsManager.dictationKey == .disabled
+            ? dictationBaseTitle
+            : "\(dictationBaseTitle) (\(settingsManager.dictationKey.displayName))"
+        let dictationToggleItem = NSMenuItem(
+            title: dictationTitle,
+            action: #selector(toggleDictation),
+            keyEquivalent: ""
+        )
+        dictationToggleItem.target = self
+        dictationToggleItem.state = settingsManager.dictationEnabled ? .on : .off
+        menu.addItem(dictationToggleItem)
+
+        menu.addItem(NSMenuItem.separator())
+
+        // ── 4. Active Layout & History ──────────────────────────────
         let layoutsSubmenu = NSMenu()
         let currentLayout = KeyboardLayoutDetector.getCurrentLayout()
         for layout in settingsManager.enabledLayouts {
             let isCurrent = layout.id == currentLayout?.id
-            let prefix = isCurrent ? "✓ " : "   "
             let item = NSMenuItem(
-                title: "\(prefix)\(layout.displayName)",
+                title: layout.displayName,
                 action: #selector(selectLayoutAction(_:)),
                 keyEquivalent: ""
             )
+            item.state = isCurrent ? .on : .off
             item.representedObject = layout.id
             item.target = self
             layoutsSubmenu.addItem(item)
         }
-        let codes = settingsManager.enabledLayouts.map { $0.languageCode.uppercased() }.filter { !$0.isEmpty }
-        let summary = codes.isEmpty ? "" : " (\(codes.joined(separator: ", ")))"
+        let activeCode = StatusBarBadgeRenderer.languageCode(for: currentLayout)
+        let layoutsParentTitle = activeCode.isEmpty
+            ? l10n.t("menu.layoutsSubmenu")
+            : "\(l10n.t("menu.layoutsSubmenu")): \(activeCode)"
         let layoutsParentItem = NSMenuItem(
-            title: "\(l10n.t("menu.layoutsSubmenu"))\(summary)",
+            title: layoutsParentTitle,
             action: nil,
             keyEquivalent: ""
         )
         layoutsParentItem.submenu = layoutsSubmenu
         menu.addItem(layoutsParentItem)
 
-        // Conversion History
         let historyItem = NSMenuItem(
-            title: l10n.t("menu.conversionHistory"),
+            title: "\(l10n.t("settings.tab.history"))…",
             action: #selector(openHistorySettings),
-            keyEquivalent: "h"
+            keyEquivalent: ""
         )
-        historyItem.keyEquivalentModifierMask = [.command]
         historyItem.target = self
         menu.addItem(historyItem)
 
         menu.addItem(NSMenuItem.separator())
 
-        // ── 4. Settings & Quit ──────────────────────────────────────
+        // ── 5. Settings & Quit ──────────────────────────────────────
         let settingsItem = NSMenuItem(
             title: l10n.t("menu.settings"),
             action: #selector(openSettingsDefault),
@@ -393,6 +445,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         )
         updatesItem.target = self
         menu.addItem(updatesItem)
+
+        let aboutItem = NSMenuItem(
+            title: l10n.t("menu.about"),
+            action: #selector(openAboutSettings),
+            keyEquivalent: ""
+        )
+        aboutItem.target = self
+        menu.addItem(aboutItem)
 
         menu.addItem(NSMenuItem.separator())
 
@@ -426,6 +486,16 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         setupMenu()
     }
 
+    @objc private func toggleAutoCorrection() {
+        settingsManager.autoCorrectionEnabled.toggle()
+        setupMenu()
+    }
+
+    @objc private func toggleAutoCompletion() {
+        settingsManager.autoCompletionEnabled.toggle()
+        setupMenu()
+    }
+
     @objc private func toggleAIAssistant() {
         settingsManager.aiPredictiveEnabled.toggle()
         if settingsManager.aiPredictiveEnabled {
@@ -438,8 +508,17 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         setupMenu()
     }
 
+    @objc private func toggleDictation() {
+        settingsManager.dictationEnabled.toggle()
+        setupMenu()
+    }
+
     @objc private func openHistorySettings() {
         openSettings(tab: SettingsSidebarTab.history.rawValue)
+    }
+
+    @objc private func openAboutSettings() {
+        openSettings(tab: SettingsSidebarTab.about.rawValue)
     }
 
     @objc private func openSettingsDefault() {

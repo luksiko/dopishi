@@ -435,27 +435,7 @@ final class AccessibilityService {
             completion?()
             return
         }
-        if savedInsertPasteboardContents == nil {
-            savedInsertPasteboardContents = savePasteboard()
-        }
-        pendingInsertRestoreWorkItem?.cancel()
-        let expectedChangeCount = TransientPasteboard.writeString(text)
-        let restoreItem = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            if let savedContents = self.savedInsertPasteboardContents {
-                TransientPasteboard.restoreIfUnchanged(savedContents, expectedChangeCount: expectedChangeCount)
-            }
-            self.savedInsertPasteboardContents = nil
-            self.pendingInsertRestoreWorkItem = nil
-        }
-        self.pendingInsertRestoreWorkItem = restoreItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
-            self?.simulatePaste()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                completion?()
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: restoreItem)
-        }
+        pasteWithTransientClipboard(text, afterDelay: 0.03, completion: completion)
     }
 
     /// Apply a streaming dictation delta (optional backspaces + suffix insertion) directly into the active input field.
@@ -474,8 +454,58 @@ final class AccessibilityService {
             }
             return
         }
-        replaceWithBackspaces(count: backspaceCount, replacement: insertion) { _ in
-            completion()
+        let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        if let bundleID, AutoCorrectionGate.isTerminalApp(bundleID: bundleID) {
+            for _ in 0..<backspaceCount {
+                simulateKeystroke(virtualKey: 0x33)
+            }
+            let delay = max(0.03, Double(backspaceCount) * 0.008 + 0.015)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.typeTextDirectly(insertion)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+                    completion()
+                }
+            }
+            return
+        }
+
+        let delay = max(0.045, Double(backspaceCount) * 0.008 + 0.02)
+        pasteWithTransientClipboard(insertion, afterDelay: delay, beforePaste: {
+            for _ in 0..<backspaceCount {
+                self.simulateKeystroke(virtualKey: 0x33)
+            }
+        }, completion: completion)
+    }
+
+    /// Writes `text` to the transient pasteboard sharing `savedInsertPasteboardContents` so rapid
+    /// insert/revision deltas never overwrite the user's original clipboard snapshot.
+    private func pasteWithTransientClipboard(
+        _ text: String,
+        afterDelay delay: TimeInterval,
+        beforePaste: (() -> Void)? = nil,
+        completion: (() -> Void)? = nil
+    ) {
+        if savedInsertPasteboardContents == nil {
+            savedInsertPasteboardContents = savePasteboard()
+        }
+        pendingInsertRestoreWorkItem?.cancel()
+        let expectedChangeCount = TransientPasteboard.writeString(text)
+        let restoreItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if let savedContents = self.savedInsertPasteboardContents {
+                TransientPasteboard.restoreIfUnchanged(savedContents, expectedChangeCount: expectedChangeCount)
+            }
+            self.savedInsertPasteboardContents = nil
+            self.pendingInsertRestoreWorkItem = nil
+        }
+        self.pendingInsertRestoreWorkItem = restoreItem
+        beforePaste?()
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            self?.simulatePaste()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                completion?()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: restoreItem)
         }
     }
 

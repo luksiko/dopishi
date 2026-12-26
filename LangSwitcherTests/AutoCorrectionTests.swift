@@ -329,36 +329,30 @@ final class ReplacementSessionTests: XCTestCase {
 
 @MainActor
 final class AutocompletionRefreshTests: XCTestCase {
-    private func makeService(popup: AutocompletionOverlayController,
-                             ghost: GhostTextOverlayController,
+    private func makeService(ghost: GhostTextOverlayController,
                              refresh: AutocompletionRefresh,
                              acceptanceHandler: AutoCorrectionService.AcceptanceHandler? = nil) -> AutoCorrectionService {
         let settings = SettingsManager.shared
         return AutoCorrectionService(settingsManager: settings,
             textConverter: TextConverter(settingsManager: settings),
-            overlayController: popup, ghostTextController: ghost, completionRefresh: refresh,
+            ghostTextController: ghost, completionRefresh: refresh,
             acceptanceHandler: acceptanceHandler)
     }
 
-    private func showSuggestions(_ popup: AutocompletionOverlayController,
-                                 _ ghost: GhostTextOverlayController) {
+    private func showSuggestions(_ ghost: GhostTextOverlayController) {
         let candidate = AutocompletionCandidate(word: "hello", targetLayoutID: "com.apple.keylayout.US")
         let caret = CGRect(x: 100, y: 200, width: 1, height: 18)
-        popup.show(candidates: [candidate], caretRect: caret, acceptKeyHint: "Tab", onSelect: { _ in })
         ghost.show(candidate: candidate, suffix: "llo", caretRect: caret)
     }
 
     func testTypingImmediatelyDiscardsOldCandidates() throws {
-        let popup = AutocompletionOverlayController()
         let ghost = GhostTextOverlayController()
-        let service = makeService(popup: popup, ghost: ghost, refresh: AutocompletionRefresh())
+        let service = makeService(ghost: ghost, refresh: AutocompletionRefresh())
         defer { service.stop() }
-        showSuggestions(popup, ghost)
+        showSuggestions(ghost)
         let key = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x01, keyDown: true))
         key.flags = []
         XCTAssertFalse(service.interceptKeyIfOverlayVisible(event: key))
-        XCTAssertFalse(popup.isVisible)
-        XCTAssertNil(popup.selectedCandidate)
         XCTAssertFalse(ghost.isVisible)
         XCTAssertNil(ghost.currentCandidate)
         let tab = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x30, keyDown: true))
@@ -370,39 +364,32 @@ final class AutocompletionRefreshTests: XCTestCase {
         let settings = SettingsManager.shared
         let savedAcceptKey = settings.autoCompletionAcceptKey
         let savedAcceptAllKey = settings.autoCompletionAcceptAllKey
-        let savedNumberShortcuts = settings.autoCompletionUseNumberShortcuts
         defer {
             settings.autoCompletionAcceptKey = savedAcceptKey
             settings.autoCompletionAcceptAllKey = savedAcceptAllKey
-            settings.autoCompletionUseNumberShortcuts = savedNumberShortcuts
         }
         settings.autoCompletionAcceptKey = .tab
         settings.autoCompletionAcceptAllKey = .shiftTab
-        settings.autoCompletionUseNumberShortcuts = true
 
         for (keyCode, flags) in [(UInt16(0x30), CGEventFlags()),
-                                 (UInt16(0x30), CGEventFlags.maskShift),
-                                 (UInt16(0x12), CGEventFlags.maskCommand)] {
-            let popup = AutocompletionOverlayController()
+                                 (UInt16(0x30), CGEventFlags.maskShift)] {
             let ghost = GhostTextOverlayController()
-            let service = makeService(popup: popup, ghost: ghost, refresh: AutocompletionRefresh())
+            let service = makeService(ghost: ghost, refresh: AutocompletionRefresh())
             defer { service.stop() }
             // Visible candidates with no captured replacement target model a stale
             // presentation. Acceptance must fail without touching another editor.
-            showSuggestions(popup, ghost)
+            showSuggestions(ghost)
             let key = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true))
             key.flags = flags
             XCTAssertFalse(service.interceptKeyIfOverlayVisible(event: key),
                            "A failed insertion must leave the shortcut available to the editor")
-            XCTAssertFalse(popup.isVisible)
             XCTAssertFalse(ghost.isVisible)
         }
     }
 
     func testTabWithoutSuggestionPassesThrough() throws {
-        let popup = AutocompletionOverlayController()
         let ghost = GhostTextOverlayController()
-        let service = makeService(popup: popup, ghost: ghost, refresh: AutocompletionRefresh())
+        let service = makeService(ghost: ghost, refresh: AutocompletionRefresh())
         defer { service.stop() }
         let tab = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x30, keyDown: true))
         tab.flags = []
@@ -410,40 +397,31 @@ final class AutocompletionRefreshTests: XCTestCase {
     }
 
     func testPlainDigitPassesThroughWhenCompletionOverlayVisible() throws {
-        let settings = SettingsManager.shared
-        let savedNumberShortcuts = settings.autoCompletionUseNumberShortcuts
-        defer { settings.autoCompletionUseNumberShortcuts = savedNumberShortcuts }
-        settings.autoCompletionUseNumberShortcuts = true
-
-        let popup = AutocompletionOverlayController()
         let ghost = GhostTextOverlayController()
-        let service = makeService(popup: popup, ghost: ghost, refresh: AutocompletionRefresh())
+        let service = makeService(ghost: ghost, refresh: AutocompletionRefresh())
         defer { service.stop() }
-        showSuggestions(popup, ghost)
+        showSuggestions(ghost)
 
         let digitOne = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x12, keyDown: true))
         digitOne.flags = []
         XCTAssertFalse(service.interceptKeyIfOverlayVisible(event: digitOne),
                        "Plain digit '1' without Command must pass through to editor")
-        XCTAssertFalse(popup.isVisible,
+        XCTAssertFalse(ghost.isVisible,
                        "Passing through a normal digit dismisses the stale completion overlay without accepting a candidate")
-        XCTAssertNil(popup.selectedCandidate)
     }
 
     func testEscapeCancelsPendingRefresh() async throws {
-        let popup = AutocompletionOverlayController()
         let ghost = GhostTextOverlayController()
         let refresh = AutocompletionRefresh()
-        let service = makeService(popup: popup, ghost: ghost, refresh: refresh)
+        let service = makeService(ghost: ghost, refresh: refresh)
         defer { service.stop() }
-        showSuggestions(popup, ghost)
+        showSuggestions(ghost)
         let reopened = expectation(description: "Dismissed completion must not reappear")
         reopened.isInverted = true
         refresh.schedule { reopened.fulfill() }
         let escape = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x35, keyDown: true))
         escape.flags = []
         XCTAssertTrue(service.interceptKeyIfOverlayVisible(event: escape))
-        XCTAssertFalse(popup.isVisible)
         XCTAssertFalse(ghost.isVisible)
         await fulfillment(of: [reopened], timeout: 0.1)
     }
@@ -1052,18 +1030,16 @@ extension AutocompletionRefreshTests {
         }
         settings.autoCompletionAcceptKey = .tab
         settings.autoCompletionAcceptAllKey = .shiftTab
-        let popup = AutocompletionOverlayController()
         let ghost = GhostTextOverlayController()
         var acceptances = 0
-        let service = makeService(popup: popup, ghost: ghost, refresh: AutocompletionRefresh(),
+        let service = makeService(ghost: ghost, refresh: AutocompletionRefresh(),
             acceptanceHandler: { _, _, _, _ in acceptances += 1; return true })
         defer { service.stop() }
         for flags: CGEventFlags in [[], .maskShift] {
-            showSuggestions(popup, ghost)
+            showSuggestions(ghost)
             let down = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x30, keyDown: true))
             down.flags = flags
             XCTAssertTrue(service.interceptCompletionKeyEvent(down))
-            popup.hide()
             ghost.hide()
             let repeated = try XCTUnwrap(down.copy())
             repeated.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
@@ -1091,10 +1067,9 @@ extension AutocompletionRefreshTests {
         settings.autoCompletionAcceptKey = .tab
         settings.autoCompletionAcceptAllKey = .shiftTab
         settings.autoCompletionIncludeTrailingSpace = false
-        let popup = AutocompletionOverlayController()
         let ghost = GhostTextOverlayController()
         var received: [(Bool, Bool, UInt16?)] = []
-        let service = makeService(popup: popup, ghost: ghost, refresh: AutocompletionRefresh(),
+        let service = makeService(ghost: ghost, refresh: AutocompletionRefresh(),
             acceptanceHandler: { _, space, entire, failureEvent in
                 received.append((space, entire, failureEvent.map { UInt16($0.getIntegerValueField(.keyboardEventKeycode)) }))
                 return true
@@ -1102,7 +1077,7 @@ extension AutocompletionRefreshTests {
         defer { service.stop() }
         for entire in [false, true] {
             settings.autoCompletionAcceptEntirePhrase = entire
-            showSuggestions(popup, ghost)
+            showSuggestions(ghost)
             let tab = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x30, keyDown: true))
             tab.flags = []
             XCTAssertTrue(service.interceptKeyIfOverlayVisible(event: tab))
@@ -1111,7 +1086,7 @@ extension AutocompletionRefreshTests {
             XCTAssertEqual(received.last?.2, 0x30)
         }
         settings.autoCompletionAcceptEntirePhrase = false
-        showSuggestions(popup, ghost)
+        showSuggestions(ghost)
         let full = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x30, keyDown: true))
         full.flags = .maskShift
         XCTAssertTrue(service.interceptKeyIfOverlayVisible(event: full))
@@ -1119,10 +1094,9 @@ extension AutocompletionRefreshTests {
     }
 
     func testOptionRightArrowAcceptsNextWordOnly() throws {
-        let popup = AutocompletionOverlayController()
         let ghost = GhostTextOverlayController()
         var received: [(Bool, Bool, UInt16?)] = []
-        let service = makeService(popup: popup, ghost: ghost, refresh: AutocompletionRefresh(),
+        let service = makeService(ghost: ghost, refresh: AutocompletionRefresh(),
             acceptanceHandler: { _, space, entire, failureEvent in
                 let key = failureEvent.map { UInt16($0.getIntegerValueField(.keyboardEventKeycode)) }
                 received.append((space, entire, key))
@@ -1130,7 +1104,7 @@ extension AutocompletionRefreshTests {
             })
         defer { service.stop() }
 
-        showSuggestions(popup, ghost)
+        showSuggestions(ghost)
         let optRight = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x7C, keyDown: true))
         optRight.flags = .maskAlternate
         XCTAssertTrue(service.interceptKeyIfOverlayVisible(event: optRight))
@@ -1426,14 +1400,12 @@ final class AuxiliaryHUDInterceptionTests: XCTestCase {
         settings.autoCompletionAcceptEntirePhrase = false
         settings.autoCompletionIncludeTrailingSpace = true
 
-        let popup = AutocompletionOverlayController()
         let ghost = GhostTextOverlayController()
         var acceptedWords: [String] = []
 
         let service = AutoCorrectionService(
             settingsManager: settings,
             textConverter: TextConverter(settingsManager: settings),
-            overlayController: popup,
             ghostTextController: ghost,
             completionRefresh: AutocompletionRefresh(),
             acceptanceHandler: { candidate, appendSpace, entirePhrase, _ in
@@ -1449,10 +1421,8 @@ final class AuxiliaryHUDInterceptionTests: XCTestCase {
                     let remCand = AutocompletionCandidate(word: remaining, targetLayoutID: candidate.targetLayoutID)
                     let caret = CGRect(x: 120, y: 200, width: 2, height: 16)
                     ghost.show(candidate: remCand, suffix: remaining, caretRect: caret)
-                    popup.show(candidates: [remCand], caretRect: caret, acceptKeyHint: "⇥", onSelect: { _ in })
                 } else {
                     ghost.hide()
-                    popup.hide()
                 }
                 return true
             }
@@ -1462,27 +1432,23 @@ final class AuxiliaryHUDInterceptionTests: XCTestCase {
         let initialCandidate = AutocompletionCandidate(word: "первое второе", targetLayoutID: "com.apple.keylayout.Russian")
         let caret = CGRect(x: 100, y: 200, width: 2, height: 16)
         ghost.show(candidate: initialCandidate, suffix: "первое второе", caretRect: caret)
-        popup.show(candidates: [initialCandidate], caretRect: caret, acceptKeyHint: "⇥", onSelect: { _ in })
 
         let tabDown = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x30, keyDown: true))
         tabDown.flags = []
         let tabUp = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x30, keyDown: false))
         tabUp.flags = []
 
-        // First Tab accepts "первое " and leaves "второе" visible in both ghost and popup
+        // First Tab accepts "первое " and leaves "второе" visible in ghost text
         XCTAssertTrue(service.interceptCompletionKeyEvent(tabDown))
         XCTAssertTrue(service.interceptCompletionKeyEvent(tabUp))
         XCTAssertEqual(acceptedWords, ["первое "])
         XCTAssertTrue(ghost.isVisible)
-        XCTAssertTrue(popup.isVisible)
-        XCTAssertEqual(popup.selectedCandidate?.word, "второе")
 
         // Second Tab immediately accepts "второе " without leaking Tab to switch focus
         XCTAssertTrue(service.interceptCompletionKeyEvent(tabDown))
         XCTAssertTrue(service.interceptCompletionKeyEvent(tabUp))
         XCTAssertEqual(acceptedWords, ["первое ", "второе "])
         XCTAssertFalse(ghost.isVisible)
-        XCTAssertFalse(popup.isVisible)
     }
 
     func testAutoCorrectionRevertOnBackspace() throws {

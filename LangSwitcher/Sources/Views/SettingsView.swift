@@ -1,4 +1,6 @@
 import SwiftUI
+import AVFoundation
+import Speech
 
 // MARK: - Pro Badge Component
 
@@ -32,10 +34,89 @@ enum SettingsSidebarTab: Int, CaseIterable, Identifiable {
     case ai = 4
     case apps = 5
     case history = 6
-    case setup = 7
     case about = 8
+    case dictation = 9
+    case completions = 10
 
     var id: Int { rawValue }
+
+    static let mainTabs: [SettingsSidebarTab] = [
+        .general, .shortcuts, .layouts, .autoCorrection, .completions, .ai, .dictation, .apps
+    ]
+
+    static let bottomTabs: [SettingsSidebarTab] = [
+        .history, .about
+    ]
+
+    var titleKey: String {
+        switch self {
+        case .general: return "settings.tab.general"
+        case .shortcuts: return "settings.tab.shortcuts"
+        case .layouts: return "settings.tab.layouts"
+        case .autoCorrection: return "settings.tab.autoCorrection"
+        case .completions: return "settings.tab.completions"
+        case .ai: return "settings.tab.ai"
+        case .dictation: return "settings.tab.dictation"
+        case .apps: return "settings.tab.apps"
+        case .history: return "settings.tab.history"
+        case .about: return "settings.tab.about"
+        }
+    }
+}
+
+// MARK: - Shortcut Section Anchor
+
+enum ShortcutSection: Hashable {
+    case layoutSwitch
+    case conversion
+    case completions
+    case dictation
+    case undo
+}
+
+// MARK: - Reusable Shortcut Deep-Link Row
+
+struct ShortcutLinkRow: View {
+    @EnvironmentObject var l10n: LocalizationManager
+    let title: String
+    let currentValue: String
+    var warning: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.body)
+
+                Spacer()
+
+                Text(currentValue)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Color.secondary.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
+
+                Button(action: action) {
+                    HStack(spacing: 3) {
+                        Text(l10n.t("shortcuts.link.configure"))
+                        Image(systemName: "arrow.right")
+                            .font(.caption2)
+                    }
+                }
+                .buttonStyle(.link)
+                .font(.caption)
+            }
+
+            if let warning {
+                Text(warning)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        }
+    }
 }
 
 // MARK: - Sidebar Item Button
@@ -95,13 +176,14 @@ struct SettingsView: View {
     @EnvironmentObject var settingsManager: SettingsManager
     @EnvironmentObject var l10n: LocalizationManager
     @State private var selectedTab: SettingsSidebarTab = .general
+    @State private var targetShortcutSection: ShortcutSection? = nil
 
-    private var mainTabs: [SettingsSidebarTab] {
-        [.general, .shortcuts, .autoCorrection, .layouts, .ai, .apps, .history]
-    }
+    private var mainTabs: [SettingsSidebarTab] { SettingsSidebarTab.mainTabs }
+    private var bottomTabs: [SettingsSidebarTab] { SettingsSidebarTab.bottomTabs }
 
-    private var bottomTabs: [SettingsSidebarTab] {
-        [.setup, .about]
+    private func openShortcuts(_ section: ShortcutSection) {
+        targetShortcutSection = section
+        selectedTab = .shortcuts
     }
 
     var body: some View {
@@ -144,7 +226,7 @@ struct SettingsView: View {
 
                 Spacer()
             }
-            .frame(width: 215)
+            .frame(width: 225)
             .background(Color(NSColor.controlBackgroundColor).opacity(0.4))
 
             Divider()
@@ -157,21 +239,23 @@ struct SettingsView: View {
                 Group {
                     switch selectedTab {
                     case .general:
-                        GeneralSettingsTab(selectedTab: $selectedTab)
+                        GeneralSettingsTab()
                     case .shortcuts:
-                        ShortcutsSettingsTab()
+                        ShortcutsSettingsTab(targetSection: $targetShortcutSection)
                     case .autoCorrection:
-                        AutoCorrectionSettingsTab()
+                        AutoCorrectionSettingsTab(openShortcuts: openShortcuts)
                     case .layouts:
-                        LayoutsSettingsTab()
+                        LayoutsSettingsTab(openShortcuts: openShortcuts)
+                    case .completions:
+                        CompletionsSettingsTab(openShortcuts: openShortcuts)
                     case .ai:
                         AIAssistantSettingsTab()
+                    case .dictation:
+                        DictationSettingsTab(openShortcuts: openShortcuts)
                     case .apps:
                         AppsSettingsTab()
                     case .history:
                         ConversionLogView(logStore: ConversionLogStore.shared)
-                    case .setup:
-                        SetupSettingsTab(selectedTab: $selectedTab)
                     case .about:
                         AboutSettingsTab()
                     }
@@ -202,27 +286,18 @@ struct SettingsView: View {
     }
 
     private func tabTitle(_ tab: SettingsSidebarTab) -> String {
-        switch tab {
-        case .setup: return l10n.t("settings.tab.setup")
-        case .general: return l10n.t("settings.tab.general")
-        case .shortcuts: return l10n.t("settings.tab.shortcuts")
-        case .layouts: return l10n.t("settings.tab.layouts")
-        case .autoCorrection: return l10n.t("settings.tab.autoCorrection")
-        case .ai: return l10n.t("settings.tab.ai")
-        case .apps: return l10n.t("settings.tab.apps")
-        case .history: return l10n.t("settings.tab.history")
-        case .about: return l10n.t("settings.tab.about")
-        }
+        l10n.t(tab.titleKey)
     }
 
     private func tabIcon(_ tab: SettingsSidebarTab) -> String {
         switch tab {
-        case .setup: return "wand.and.stars"
         case .general: return "gearshape.fill"
         case .shortcuts: return "command"
         case .layouts: return "keyboard.fill"
         case .autoCorrection: return "text.badge.checkmark"
+        case .completions: return "text.cursor"
         case .ai: return "sparkles"
+        case .dictation: return "mic.fill"
         case .apps: return "square.grid.2x2.fill"
         case .history: return "chart.bar.xaxis"
         case .about: return "info.circle.fill"
@@ -231,12 +306,13 @@ struct SettingsView: View {
 
     private func tabColors(_ tab: SettingsSidebarTab) -> [Color] {
         switch tab {
-        case .setup: return [Color.indigo, Color.purple]
         case .general: return [Color.gray, Color.secondary]
         case .shortcuts: return [Color.orange, Color.red]
         case .layouts: return [Color.teal, Color.cyan]
         case .autoCorrection: return [Color.blue, Color.indigo]
-        case .ai: return [Color.purple, Color.pink]
+        case .completions: return [Color.pink, Color.purple]
+        case .ai: return [Color.purple, Color.indigo]
+        case .dictation: return [Color.red, Color.orange]
         case .apps: return [Color.green, Color.mint]
         case .history: return [Color.orange, Color.yellow]
         case .about: return [Color.blue, Color.teal]
@@ -244,10 +320,93 @@ struct SettingsView: View {
     }
 }
 
+// MARK: - Dictation Settings Tab
+
+struct DictationSettingsTab: View {
+    @EnvironmentObject var settingsManager: SettingsManager
+    @EnvironmentObject var l10n: LocalizationManager
+    var openShortcuts: (ShortcutSection) -> Void = { _ in }
+
+    @State private var micAuthorized = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+    @State private var speechAuthorized = SFSpeechRecognizer.authorizationStatus() == .authorized
+
+    private var keyConflictMessage: String? {
+        guard settingsManager.dictationEnabled,
+              settingsManager.dictationKey != .disabled,
+              settingsManager.dictationKey == settingsManager.layoutSwitchKey else {
+            return nil
+        }
+        return l10n.t("dictation.keyConflict")
+    }
+
+    var body: some View {
+        Form {
+            Section(l10n.t("dictation.section.title")) {
+                Toggle(l10n.t("dictation.enabled"), isOn: $settingsManager.dictationEnabled)
+
+                ShortcutLinkRow(
+                    title: l10n.t("dictation.key"),
+                    currentValue: settingsManager.dictationKey.displayName,
+                    warning: keyConflictMessage
+                ) {
+                    openShortcuts(.dictation)
+                }
+
+                Picker(l10n.t("dictation.language"), selection: $settingsManager.dictationLanguageMode) {
+                    ForEach(DictationLanguageMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .disabled(!settingsManager.dictationEnabled)
+
+                Text(l10n.t("dictation.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section(l10n.t("dictation.permissions.title")) {
+                HStack {
+                    Text(l10n.t("dictation.permissions.mic"))
+                    Spacer()
+                    Text(l10n.t(micAuthorized ? "dictation.permissions.granted" : "dictation.permissions.missing"))
+                        .foregroundStyle(micAuthorized ? Color.green : Color.orange)
+                }
+
+                HStack {
+                    Text(l10n.t("dictation.permissions.speech"))
+                    Spacer()
+                    Text(l10n.t(speechAuthorized ? "dictation.permissions.granted" : "dictation.permissions.missing"))
+                        .foregroundStyle(speechAuthorized ? Color.green : Color.orange)
+                }
+
+                if !micAuthorized || !speechAuthorized {
+                    Button(l10n.t("dictation.permissions.openSettings")) {
+                        let anchor = !micAuthorized ? "Privacy_Microphone" : "Privacy_SpeechRecognition"
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            refreshPermissionStatus()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshPermissionStatus()
+        }
+    }
+
+    private func refreshPermissionStatus() {
+        micAuthorized = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        speechAuthorized = SFSpeechRecognizer.authorizationStatus() == .authorized
+    }
+}
+
 // MARK: - General Settings Tab
 
 struct GeneralSettingsTab: View {
-    @Binding var selectedTab: SettingsSidebarTab
     @EnvironmentObject var settingsManager: SettingsManager
     @EnvironmentObject var l10n: LocalizationManager
     @ObservedObject private var updateManager = UpdateManager.shared
@@ -344,7 +503,7 @@ struct GeneralSettingsTab: View {
                     Spacer()
 
                     Button(l10n.t("settings.setupWizard.button")) {
-                        selectedTab = .setup
+                        NotificationCenter.default.post(name: NSNotification.Name("OpenOnboardingRequested"), object: nil)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -443,203 +602,209 @@ struct GeneralSettingsTab: View {
 struct ShortcutsSettingsTab: View {
     @EnvironmentObject var settingsManager: SettingsManager
     @EnvironmentObject var l10n: LocalizationManager
+    @Binding var targetSection: ShortcutSection?
+    @State private var highlightedSection: ShortcutSection? = nil
 
     var body: some View {
-        Form {
-            // ── 1. Single Key Layout Switch ─────────────────────────
-            Section(l10n.t("shortcuts.section.layoutSwitch")) {
-                Picker(l10n.t("layoutSwitchKey.current"), selection: $settingsManager.layoutSwitchKey) {
-                    ForEach(LayoutSwitchKey.allCases) { key in
-                        Text(key.displayName).tag(key)
+        ScrollViewReader { proxy in
+            Form {
+                // ── 1. Single Key Layout Switch ─────────────────────────
+                Section {
+                    Picker(l10n.t("layoutSwitchKey.current"), selection: $settingsManager.layoutSwitchKey) {
+                        ForEach(LayoutSwitchKey.allCases) { key in
+                            Text(key.displayName).tag(key)
+                        }
                     }
+
+                    Text(l10n.t("layoutSwitchKey.hint"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } header: {
+                    sectionHeader(l10n.t("shortcuts.section.layoutSwitch"), section: .layoutSwitch)
                 }
+                .id(ShortcutSection.layoutSwitch)
 
-                Text(l10n.t("layoutSwitchKey.hint"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+                // ── 2. Text Conversion Shortcut ─────────────────────────
+                Section {
+                    Toggle(l10n.t("hotkey.useDoubleShift"), isOn: $settingsManager.useDoubleShift)
 
-            // ── 1b. Voice Dictation ─────────────────────────────────
-            Section(l10n.t("dictation.section.title")) {
-                Picker(l10n.t("dictation.key"), selection: $settingsManager.dictationKey) {
-                    ForEach(LayoutSwitchKey.allCases) { key in
-                        Text(key.displayName).tag(key)
-                    }
-                }
+                    Text(l10n.t("hotkey.doubleShiftHint"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
 
-                Picker(l10n.t("dictation.language"), selection: $settingsManager.dictationLanguageMode) {
-                    ForEach(DictationLanguageMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-
-                Text(l10n.t("dictation.hint"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            // ── 2. Text Conversion Shortcut ─────────────────────────
-            Section(l10n.t("shortcuts.section.conversion")) {
-                Toggle(l10n.t("hotkey.useDoubleShift"), isOn: $settingsManager.useDoubleShift)
-
-                Text(l10n.t("hotkey.doubleShiftHint"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                if !settingsManager.useDoubleShift {
-                    HStack {
-                        Text(l10n.t("hotkey.customTitle"))
-                        Spacer()
-                        HotkeyRecorderView(
-                            keyCode: $settingsManager.hotkeyKeyCode,
-                            modifiers: Binding(
-                                get: { settingsManager.hotkeyModifierFlags },
-                                set: { settingsManager.hotkeyModifierFlags = $0 }
+                    if !settingsManager.useDoubleShift {
+                        HStack {
+                            Text(l10n.t("hotkey.customTitle"))
+                            Spacer()
+                            HotkeyRecorderView(
+                                keyCode: $settingsManager.hotkeyKeyCode,
+                                modifiers: Binding(
+                                    get: { settingsManager.hotkeyModifierFlags },
+                                    set: { settingsManager.hotkeyModifierFlags = $0 }
+                                )
                             )
+                            .environmentObject(l10n)
+                        }
+                        .padding(.top, 2)
+                    }
+                } header: {
+                    sectionHeader(l10n.t("shortcuts.section.conversion"), section: .conversion)
+                }
+                .id(ShortcutSection.conversion)
+
+                // ── 3. Autocompletion Shortcuts ─────────────────────────
+                Section {
+                    HStack {
+                        Text(l10n.t("autocompletion.completeNextWord"))
+                        Spacer()
+                        Picker("", selection: $settingsManager.autoCompletionAcceptKey) {
+                            ForEach(AutocompletionAcceptKey.allCases) { key in
+                                Text(key.displayName).tag(key)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .frame(width: 170)
+                    }
+
+                    if settingsManager.autoCompletionAcceptKey == .custom {
+                        AutocompletionKeyRecorderView(
+                            keyCode: $settingsManager.autoCompletionCustomKeyCode,
+                            modifiers: $settingsManager.autoCompletionCustomModifiers
                         )
-                        .environmentObject(l10n)
                     }
-                    .padding(.top, 2)
-                }
 
-                Divider()
-                    .padding(.vertical, 4)
-
-                Picker(l10n.t("general.smartConversion"), selection: $settingsManager.smartConversionMode) {
-                    ForEach(SmartConversionMode.allCases, id: \.self) { mode in
-                        Text(smartModeDisplayName(mode)).tag(mode)
+                    HStack {
+                        Text(l10n.t("autocompletion.triggerFullCompletion"))
+                        Spacer()
+                        Picker("", selection: $settingsManager.autoCompletionAcceptAllKey) {
+                            ForEach(AutocompletionAcceptAllKey.allCases) { key in
+                                Text(key.displayName).tag(key)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .frame(width: 170)
                     }
-                }
-                .pickerStyle(.radioGroup)
 
-                Text(smartModeDescription(settingsManager.smartConversionMode))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Divider()
-                    .padding(.vertical, 4)
-
-                Picker(l10n.t("general.layoutSwitch"), selection: $settingsManager.layoutSwitchMode) {
-                    ForEach(LayoutSwitchMode.allCases, id: \.self) { mode in
-                        Text(layoutSwitchModeDisplayName(mode)).tag(mode)
+                    if settingsManager.autoCompletionAcceptAllKey == .custom {
+                        AutocompletionKeyRecorderView(
+                            keyCode: $settingsManager.autoCompletionCustomAcceptAllKeyCode,
+                            modifiers: $settingsManager.autoCompletionCustomAcceptAllModifiers
+                        )
                     }
+
+                    HStack {
+                        Text(l10n.t("autocompletion.whenEscapePressed"))
+                        Spacer()
+                        Picker("", selection: $settingsManager.autoCompletionEscapeAction) {
+                            ForEach(AutocompletionEscapeAction.allCases) { action in
+                                Text(action.displayName).tag(action)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .frame(width: 200)
+                    }
+
+                    Divider()
+                        .padding(.vertical, 2)
+
+                    AutocompletionKeyRecorderView(
+                        title: l10n.t("autocompletion.forceActivate"),
+                        keyCode: $settingsManager.autoCompletionForceActivateKeyCode,
+                        modifiers: $settingsManager.autoCompletionForceActivateModifiers,
+                        canClear: true,
+                        enabled: $settingsManager.autoCompletionForceActivateEnabled
+                    )
+
+                    AutocompletionKeyRecorderView(
+                        title: l10n.t("autocompletion.toggleCurrentApp"),
+                        keyCode: $settingsManager.autoCompletionToggleCurrentAppKeyCode,
+                        modifiers: $settingsManager.autoCompletionToggleCurrentAppModifiers,
+                        canClear: true,
+                        enabled: $settingsManager.autoCompletionToggleCurrentAppEnabled
+                    )
+
+                    AutocompletionKeyRecorderView(
+                        title: l10n.t("autocompletion.toggleGlobally"),
+                        keyCode: $settingsManager.autoCompletionToggleGlobalKeyCode,
+                        modifiers: $settingsManager.autoCompletionToggleGlobalModifiers,
+                        canClear: true,
+                        enabled: $settingsManager.autoCompletionToggleGlobalEnabled
+                    )
+                } header: {
+                    sectionHeader(l10n.t("shortcuts.section.completions"), section: .completions)
                 }
+                .id(ShortcutSection.completions)
 
-                Text(layoutSwitchModeDescription(settingsManager.layoutSwitchMode))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            // ── 3. Autocompletion Shortcuts ─────────────────────────
-            Section(l10n.t("shortcuts.section.completions")) {
-                HStack {
-                    Text(l10n.t("autocompletion.completeNextWord"))
-                    Spacer()
-                    Picker("", selection: $settingsManager.autoCompletionAcceptKey) {
-                        ForEach(AutocompletionAcceptKey.allCases) { key in
+                // ── 4. Voice Dictation Key ──────────────────────────────
+                Section {
+                    Picker(l10n.t("dictation.key"), selection: $settingsManager.dictationKey) {
+                        ForEach(LayoutSwitchKey.allCases) { key in
                             Text(key.displayName).tag(key)
                         }
                     }
-                    .pickerStyle(.menu)
-                    .frame(width: 170)
-                }
 
-                if settingsManager.autoCompletionAcceptKey == .custom {
-                    AutocompletionKeyRecorderView(
-                        keyCode: $settingsManager.autoCompletionCustomKeyCode,
-                        modifiers: $settingsManager.autoCompletionCustomModifiers
-                    )
-                }
-
-                Toggle(l10n.t("autocompletion.includeTrailingSpace"), isOn: $settingsManager.autoCompletionIncludeTrailingSpace)
-                Text(l10n.t("autocompletion.includeTrailingSpaceDesc"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Toggle(l10n.t("autocompletion.acceptEntirePhrase"), isOn: $settingsManager.autoCompletionAcceptEntirePhrase)
-                Text(l10n.t("autocompletion.acceptEntirePhraseDesc"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Toggle(l10n.t("autocompletion.includeTrailingPunctuation"), isOn: $settingsManager.autoCompletionIncludeTrailingPunctuation)
-                Text(l10n.t("autocompletion.includeTrailingPunctuationDesc"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                HStack {
-                    Text(l10n.t("autocompletion.triggerFullCompletion"))
-                    Spacer()
-                    Picker("", selection: $settingsManager.autoCompletionAcceptAllKey) {
-                        ForEach(AutocompletionAcceptAllKey.allCases) { key in
-                            Text(key.displayName).tag(key)
-                        }
+                    if settingsManager.dictationEnabled &&
+                        settingsManager.dictationKey != .disabled &&
+                        settingsManager.dictationKey == settingsManager.layoutSwitchKey {
+                        Text(l10n.t("dictation.keyConflict"))
+                            .font(.caption)
+                            .foregroundStyle(.orange)
                     }
-                    .pickerStyle(.menu)
-                    .frame(width: 170)
+                } header: {
+                    sectionHeader(l10n.t("shortcuts.section.dictation"), section: .dictation)
                 }
+                .id(ShortcutSection.dictation)
 
-                if settingsManager.autoCompletionAcceptAllKey == .custom {
-                    AutocompletionKeyRecorderView(
-                        keyCode: $settingsManager.autoCompletionCustomAcceptAllKeyCode,
-                        modifiers: $settingsManager.autoCompletionCustomAcceptAllModifiers
-                    )
+                // ── 5. Undo & Quick Revert ──────────────────────────────
+                Section {
+                    Toggle(l10n.t("shortcuts.revertOnBackspace"), isOn: $settingsManager.autoCorrectionRevertOnBackspace)
+                    Text(l10n.t("shortcuts.revertOnBackspaceDesc"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } header: {
+                    sectionHeader(l10n.t("shortcuts.section.undo"), section: .undo)
                 }
-
-                HStack {
-                    Text(l10n.t("autocompletion.whenEscapePressed"))
-                    Spacer()
-                    Picker("", selection: $settingsManager.autoCompletionEscapeAction) {
-                        ForEach(AutocompletionEscapeAction.allCases) { action in
-                            Text(action.displayName).tag(action)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .frame(width: 200)
-                }
+                .id(ShortcutSection.undo)
             }
-
-            // ── 4. Undo & Quick Revert ──────────────────────────────
-            Section(l10n.t("shortcuts.section.undo")) {
-                Toggle(l10n.t("shortcuts.revertOnBackspace"), isOn: $settingsManager.autoCorrectionRevertOnBackspace)
-                Text(l10n.t("shortcuts.revertOnBackspaceDesc"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            .formStyle(.grouped)
+            .onAppear {
+                scrollToTargetIfNeeded(proxy: proxy)
+            }
+            .onChange(of: targetSection) { _ in
+                scrollToTargetIfNeeded(proxy: proxy)
             }
         }
-        .formStyle(.grouped)
     }
 
-    private func smartModeDisplayName(_ mode: SmartConversionMode) -> String {
-        switch mode {
-        case .lastWord: return l10n.t("smartMode.lastWord.name")
-        case .greedyLine: return l10n.t("smartMode.greedyLine.name")
-        case .disabled: return l10n.t("smartMode.disabled.name")
+    @ViewBuilder
+    private func sectionHeader(_ title: String, section: ShortcutSection) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .foregroundStyle(highlightedSection == section ? Color.accentColor : Color.primary)
+            if highlightedSection == section {
+                Circle()
+                    .fill(Color.accentColor)
+                    .frame(width: 6, height: 6)
+            }
         }
+        .animation(.easeInOut(duration: 0.25), value: highlightedSection)
     }
 
-    private func smartModeDescription(_ mode: SmartConversionMode) -> String {
-        switch mode {
-        case .lastWord: return l10n.t("smartMode.lastWord.desc")
-        case .greedyLine: return l10n.t("smartMode.greedyLine.desc")
-        case .disabled: return l10n.t("smartMode.disabled.desc")
-        }
-    }
-
-    private func layoutSwitchModeDisplayName(_ mode: LayoutSwitchMode) -> String {
-        switch mode {
-        case .always: return l10n.t("layoutSwitchMode.always.name")
-        case .ifLastWordConverted: return l10n.t("layoutSwitchMode.ifLastWord.name")
-        case .ifAnyWordConverted: return l10n.t("layoutSwitchMode.ifAnyWord.name")
-        case .never: return l10n.t("layoutSwitchMode.never.name")
-        }
-    }
-
-    private func layoutSwitchModeDescription(_ mode: LayoutSwitchMode) -> String {
-        switch mode {
-        case .always: return l10n.t("layoutSwitchMode.always.desc")
-        case .ifLastWordConverted: return l10n.t("layoutSwitchMode.ifLastWord.desc")
-        case .ifAnyWordConverted: return l10n.t("layoutSwitchMode.ifAnyWord.desc")
-        case .never: return l10n.t("layoutSwitchMode.never.desc")
+    private func scrollToTargetIfNeeded(proxy: ScrollViewProxy) {
+        guard let section = targetSection else { return }
+        targetSection = nil
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.3)) {
+                proxy.scrollTo(section, anchor: .top)
+                highlightedSection = section
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                if highlightedSection == section {
+                    withAnimation(.easeOut(duration: 0.35)) {
+                        highlightedSection = nil
+                    }
+                }
+            }
         }
     }
 }
@@ -649,6 +814,7 @@ struct ShortcutsSettingsTab: View {
 struct AutoCorrectionSettingsTab: View {
     @EnvironmentObject var settingsManager: SettingsManager
     @EnvironmentObject var l10n: LocalizationManager
+    var openShortcuts: (ShortcutSection) -> Void = { _ in }
 
     var body: some View {
         Form {
@@ -677,11 +843,6 @@ struct AutoCorrectionSettingsTab: View {
 
                     Toggle(l10n.t("general.autoCorrectionFixTypos"), isOn: $settingsManager.autoCorrectionFixTypos)
                     Text(l10n.t("general.autoCorrectionFixTyposDesc"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Toggle(l10n.t("general.autoCorrectionRevertOnBackspace"), isOn: $settingsManager.autoCorrectionRevertOnBackspace)
-                    Text(l10n.t("general.autoCorrectionRevertOnBackspaceDesc"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -750,6 +911,16 @@ struct AutoCorrectionSettingsTab: View {
                     }
                 }
             }
+
+            // ── 5. Shortcuts Link ────────────────────────────────────
+            Section(l10n.t("shortcuts.link.sectionTitle")) {
+                ShortcutLinkRow(
+                    title: l10n.t("shortcuts.section.undo"),
+                    currentValue: settingsManager.autoCorrectionRevertOnBackspace ? "⌫ / ⌥Z" : l10n.t("layoutSwitchKey.disabled")
+                ) {
+                    openShortcuts(.undo)
+                }
+            }
         }
         .formStyle(.grouped)
     }
@@ -761,6 +932,9 @@ struct LayoutsSettingsTab: View {
     @EnvironmentObject var settingsManager: SettingsManager
     @EnvironmentObject var l10n: LocalizationManager
     @ObservedObject private var dictionaryManager = DictionaryDownloadManager.shared
+    var openShortcuts: (ShortcutSection) -> Void = { _ in }
+    @State private var testInput: String = "ghbdtn"
+    @State private var convertedPreview: String = ""
 
     var body: some View {
         Form {
@@ -912,114 +1086,49 @@ struct LayoutsSettingsTab: View {
                 .padding(.vertical, 4)
             }
 
-            // ── 2. User Dictionary & Learned Words ───────────────────
-            Section {
-                UserDictionarySettingsSection()
-            }
-        }
-        .formStyle(.grouped)
-        .onAppear {
-            settingsManager.refreshSystemLayouts()
-        }
-    }
-}
-
-// MARK: - Setup Settings Tab
-
-struct SetupSettingsTab: View {
-    @Binding var selectedTab: SettingsSidebarTab
-    @EnvironmentObject var settingsManager: SettingsManager
-    @EnvironmentObject var l10n: LocalizationManager
-    @State private var hasAccessibility = AccessibilityService.hasAccessibilityPermission
-    @State private var testInput: String = "ghbdtn"
-    @State private var convertedPreview: String = ""
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                // Header
-                HStack(spacing: 14) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color.indigo, Color.purple],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .frame(width: 44, height: 44)
-
-                        Image(systemName: "wand.and.stars")
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(l10n.t("setup.tab.title"))
-                            .font(.title3)
-                            .fontWeight(.bold)
-                        Text(l10n.t("setup.tab.subtitle"))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+            // ── 2. Conversion Behavior ──────────────────────────────
+            Section(l10n.t("layouts.section.conversion")) {
+                Picker(l10n.t("general.smartConversion"), selection: $settingsManager.smartConversionMode) {
+                    ForEach(SmartConversionMode.allCases, id: \.self) { mode in
+                        Text(smartModeDisplayName(mode)).tag(mode)
                     }
                 }
-                .padding(.top, 4)
+                .pickerStyle(.radioGroup)
 
-                // 1. Accessibility Status Card
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 12) {
-                        Image(systemName: hasAccessibility ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
-                            .font(.system(size: 26))
-                            .foregroundStyle(hasAccessibility ? .green : .orange)
+                Text(smartModeDescription(settingsManager.smartConversionMode))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(l10n.t("setup.tab.systemAccess"))
-                                .font(.body)
-                                .fontWeight(.semibold)
-                            Text(hasAccessibility ? l10n.t("setup.tab.systemAccessOk") : l10n.t("setup.tab.systemAccessNeeded"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                Divider()
+                    .padding(.vertical, 4)
 
-                        Spacer()
-
-                        if !hasAccessibility {
-                            Button(l10n.t("permissions.grantAccess")) {
-                                AccessibilityService.requestAccessibilityPermission()
-                                hasAccessibility = AccessibilityService.hasAccessibilityPermission
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                        } else {
-                            Button(l10n.t("permissions.openSystemSettings")) {
-                                AccessibilityService.openAccessibilitySettings()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        }
+                Picker(l10n.t("general.layoutSwitch"), selection: $settingsManager.layoutSwitchMode) {
+                    ForEach(LayoutSwitchMode.allCases, id: \.self) { mode in
+                        Text(layoutSwitchModeDisplayName(mode)).tag(mode)
                     }
                 }
-                .padding(14)
-                .background(Color(NSColor.controlBackgroundColor))
-                .cornerRadius(10)
 
-                // 2. Interactive Typing Test Card
-                VStack(alignment: .leading, spacing: 10) {
+                Text(layoutSwitchModeDescription(settingsManager.layoutSwitchMode))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Divider()
+                    .padding(.vertical, 4)
+
+                VStack(alignment: .leading, spacing: 6) {
                     Text(l10n.t("setup.tab.testConversion"))
-                        .font(.headline)
+                        .font(.subheadline)
+                        .fontWeight(.medium)
 
                     HStack(spacing: 8) {
                         TextField(l10n.t("setup.tab.testConversionPlaceholder"), text: $testInput)
                             .textFieldStyle(.roundedBorder)
-                            .onSubmit {
-                                applyConversion()
-                            }
+                            .onSubmit { applyTestConversion() }
                             .onChange(of: testInput) { newValue in
-                                updateConversion(for: newValue)
+                                updateTestConversion(for: newValue)
                             }
 
-                        Button(action: applyConversion) {
+                        Button(action: applyTestConversion) {
                             Label(l10n.t("onboarding.step3.convert"), systemImage: "arrow.triangle.2.circlepath")
                         }
                         .buttonStyle(.bordered)
@@ -1037,79 +1146,84 @@ struct SetupSettingsTab: View {
                                 .fontWeight(.semibold)
                                 .foregroundStyle(Color.accentColor)
                         }
-                        .padding(.top, 2)
                     }
-
-                    Text(l10n.t("setup.tab.testConversionTip"))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
                 }
-                .padding(14)
-                .background(Color(NSColor.controlBackgroundColor))
-                .cornerRadius(10)
-
-                // 3. Step-by-Step Wizard Launcher Button
-                VStack(alignment: .leading, spacing: 8) {
-                    Button {
-                        NotificationCenter.default.post(name: NSNotification.Name("OpenOnboardingRequested"), object: nil)
-                    } label: {
-                        HStack {
-                            Image(systemName: "play.circle.fill")
-                                .font(.headline)
-                            Text(l10n.t("setup.tab.launchWizard"))
-                                .font(.headline)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 12)
-                    }
-                    .buttonStyle(.borderedProminent)
-
-                    Text(l10n.t("setup.tab.launchWizardDesc"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                // 4. Privacy Card
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "lock.shield.fill")
-                            .foregroundStyle(.green)
-                        Text(l10n.t("setup.tab.privacyTitle"))
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                    }
-
-                    Text(l10n.t("setup.tab.privacyDesc"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(14)
-                .background(Color(NSColor.controlBackgroundColor).opacity(0.6))
-                .cornerRadius(10)
             }
-            .padding(20)
+
+            // ── 3. Shortcuts Links ──────────────────────────────────
+            Section(l10n.t("shortcuts.link.sectionTitle")) {
+                ShortcutLinkRow(
+                    title: l10n.t("shortcuts.section.layoutSwitch"),
+                    currentValue: settingsManager.layoutSwitchKey.displayName
+                ) {
+                    openShortcuts(.layoutSwitch)
+                }
+
+                ShortcutLinkRow(
+                    title: l10n.t("shortcuts.section.conversion"),
+                    currentValue: settingsManager.hotkeyDescription
+                ) {
+                    openShortcuts(.conversion)
+                }
+            }
+
+            // ── 4. User Dictionary & Learned Words ───────────────────
+            Section {
+                UserDictionarySettingsSection()
+            }
         }
+        .formStyle(.grouped)
         .onAppear {
-            hasAccessibility = AccessibilityService.hasAccessibilityPermission
-            updateConversion(for: testInput)
+            settingsManager.refreshSystemLayouts()
+            updateTestConversion(for: testInput)
         }
     }
 
-    private func applyConversion() {
+    private func smartModeDisplayName(_ mode: SmartConversionMode) -> String {
+        switch mode {
+        case .lastWord: return l10n.t("smartMode.lastWord.name")
+        case .greedyLine: return l10n.t("smartMode.greedyLine.name")
+        case .disabled: return l10n.t("smartMode.disabled.name")
+        }
+    }
+
+    private func smartModeDescription(_ mode: SmartConversionMode) -> String {
+        switch mode {
+        case .lastWord: return l10n.t("smartMode.lastWord.desc")
+        case .greedyLine: return l10n.t("smartMode.greedyLine.desc")
+        case .disabled: return l10n.t("smartMode.disabled.desc")
+        }
+    }
+
+    private func layoutSwitchModeDisplayName(_ mode: LayoutSwitchMode) -> String {
+        switch mode {
+        case .always: return l10n.t("layoutSwitchMode.always.name")
+        case .ifLastWordConverted: return l10n.t("layoutSwitchMode.ifLastWord.name")
+        case .ifAnyWordConverted: return l10n.t("layoutSwitchMode.ifAnyWord.name")
+        case .never: return l10n.t("layoutSwitchMode.never.name")
+        }
+    }
+
+    private func layoutSwitchModeDescription(_ mode: LayoutSwitchMode) -> String {
+        switch mode {
+        case .always: return l10n.t("layoutSwitchMode.always.desc")
+        case .ifLastWordConverted: return l10n.t("layoutSwitchMode.ifLastWord.desc")
+        case .ifAnyWordConverted: return l10n.t("layoutSwitchMode.ifAnyWord.desc")
+        case .never: return l10n.t("layoutSwitchMode.never.desc")
+        }
+    }
+
+    private func applyTestConversion() {
         guard !testInput.isEmpty else { return }
-        updateConversion(for: testInput)
+        updateTestConversion(for: testInput)
         let converted = convertedPreview
         if !converted.isEmpty && converted != testInput {
             testInput = converted
-            updateConversion(for: converted)
+            updateTestConversion(for: converted)
         }
     }
 
-    private func updateConversion(for text: String) {
+    private func updateTestConversion(for text: String) {
         let active = settingsManager.enabledLayouts
         let candidateIDs = active.map(\.id)
         let detected = LayoutMapper.detectSourceLayout(text: text, candidateLayouts: candidateIDs)

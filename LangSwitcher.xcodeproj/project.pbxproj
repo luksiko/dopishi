@@ -41,8 +41,6 @@
 		E10000010000000000000032 /* RecoveryPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000032 /* RecoveryPreviewView.swift */; };
 		E10000010000000000000033 /* AutocompletionAcceptKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000033 /* AutocompletionAcceptKey.swift */; };
 		E10000010000000000000034 /* AutocompletionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000034 /* AutocompletionEngine.swift */; };
-		E10000010000000000000035 /* AutocompletionOverlayController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000035 /* AutocompletionOverlayController.swift */; };
-		E10000010000000000000036 /* AutocompletionPopupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000036 /* AutocompletionPopupView.swift */; };
 		E10000010000000000000037 /* AutocompletionKeyRecorderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000037 /* AutocompletionKeyRecorderView.swift */; };
 		E10000010000000000000038 /* AutocompletionDisplayMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000038 /* AutocompletionDisplayMode.swift */; };
 		E10000010000000000000039 /* AutocompletionAdaptiveStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000039 /* AutocompletionAdaptiveStore.swift */; };
@@ -99,6 +97,7 @@
 		E10000010000000000000149 /* TerminalExtractionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000149 /* TerminalExtractionTests.swift */; };
 		E1000001000000000000006C /* AppOverridesManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000006C /* AppOverridesManager.swift */; };
 		E1000001000000000000006D /* DictationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000006D /* DictationService.swift */; };
+		E1000001000000000000006E /* ObjCExceptionCatcher.m in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000006E /* ObjCExceptionCatcher.m */; };
 		E1000001000000000000014B /* DictationServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000014B /* DictationServiceTests.swift */; };
 		E1000001000000000000014D /* ClipboardContextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000014D /* ClipboardContextTests.swift */; };
 		E1000001000000000000014A /* AppOverridesManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000014A /* AppOverridesManagerTests.swift */; };
@@ -192,8 +191,6 @@
 		E10000020000000000000032 /* RecoveryPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoveryPreviewView.swift; sourceTree = "<group>"; };
 		E10000020000000000000033 /* AutocompletionAcceptKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutocompletionAcceptKey.swift; sourceTree = "<group>"; };
 		E10000020000000000000034 /* AutocompletionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutocompletionEngine.swift; sourceTree = "<group>"; };
-		E10000020000000000000035 /* AutocompletionOverlayController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutocompletionOverlayController.swift; sourceTree = "<group>"; };
-		E10000020000000000000036 /* AutocompletionPopupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutocompletionPopupView.swift; sourceTree = "<group>"; };
 		E10000020000000000000037 /* AutocompletionKeyRecorderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutocompletionKeyRecorderView.swift; sourceTree = "<group>"; };
 		E10000020000000000000038 /* AutocompletionDisplayMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutocompletionDisplayMode.swift; sourceTree = "<group>"; };
 		E10000020000000000000039 /* AutocompletionAdaptiveStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutocompletionAdaptiveStore.swift; sourceTree = "<group>"; };
@@ -289,6 +286,8 @@
 		E10000020000000000000149 /* TerminalExtractionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalExtractionTests.swift; sourceTree = "<group>"; };
 		E1000002000000000000006C /* AppOverridesManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppOverridesManager.swift; sourceTree = "<group>"; };
 		E1000002000000000000006D /* DictationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationService.swift; sourceTree = "<group>"; };
+		E1000002000000000000006E /* ObjCExceptionCatcher.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ObjCExceptionCatcher.m; sourceTree = "<group>"; };
+		E1000002000000000000006F /* ObjCExceptionCatcher.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ObjCExceptionCatcher.h; sourceTree = "<group>"; };
 		E1000002000000000000014B /* DictationServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationServiceTests.swift; sourceTree = "<group>"; };
 		E1000002000000000000014D /* ClipboardContextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardContextTests.swift; sourceTree = "<group>"; };
 		E1000002000000000000014A /* AppOverridesManagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppOverridesManagerTests.swift; sourceTree = "<group>"; };
@@ -371,7 +370,6 @@
 				E10000020000000000000015 /* PermissionsView.swift */,
 				E10000020000000000000018 /* ConversionLogView.swift */,
 				E10000020000000000000032 /* RecoveryPreviewView.swift */,
-				E10000020000000000000036 /* AutocompletionPopupView.swift */,
 				E10000020000000000000037 /* AutocompletionKeyRecorderView.swift */,
 				E1000002000000000000003B /* GhostTextPreviewView.swift */,
 				E1000002000000000000003C /* ExcludedAppsSettingsView.swift */,
@@ -407,7 +405,6 @@
 				E10000020000000000000030 /* UserDictionary.swift */,
 				E10000020000000000000031 /* ThoughtRecovery.swift */,
 				E10000020000000000000034 /* AutocompletionEngine.swift */,
-				E10000020000000000000035 /* AutocompletionOverlayController.swift */,
 				E10000020000000000000039 /* AutocompletionAdaptiveStore.swift */,
 				E1000002000000000000003A /* GhostTextOverlayController.swift */,
 				E1000002000000000000003D /* PowerService.swift */,
@@ -443,6 +440,8 @@
 				E1000002000000000000006B /* ExtractionCache.swift */,
 				E1000002000000000000006C /* AppOverridesManager.swift */,
 				E1000002000000000000006D /* DictationService.swift */,
+				E1000002000000000000006E /* ObjCExceptionCatcher.m */,
+				E1000002000000000000006F /* ObjCExceptionCatcher.h */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -688,8 +687,6 @@
 				E10000010000000000000032 /* RecoveryPreviewView.swift in Sources */,
 				E10000010000000000000033 /* AutocompletionAcceptKey.swift in Sources */,
 				E10000010000000000000034 /* AutocompletionEngine.swift in Sources */,
-				E10000010000000000000035 /* AutocompletionOverlayController.swift in Sources */,
-				E10000010000000000000036 /* AutocompletionPopupView.swift in Sources */,
 				E10000010000000000000037 /* AutocompletionKeyRecorderView.swift in Sources */,
 				E10000010000000000000038 /* AutocompletionDisplayMode.swift in Sources */,
 				E10000010000000000000039 /* AutocompletionAdaptiveStore.swift in Sources */,
@@ -744,6 +741,7 @@
 				E1000001000000000000006B /* ExtractionCache.swift in Sources */,
 				E1000001000000000000006C /* AppOverridesManager.swift in Sources */,
 				E1000001000000000000006D /* DictationService.swift in Sources */,
+				E1000001000000000000006E /* ObjCExceptionCatcher.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -955,6 +953,7 @@
 				PRODUCT_NAME = Dopishi;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_MODULE_NAME = LangSwitcher;
+				SWIFT_OBJC_BRIDGING_HEADER = LangSwitcher/Sources/Services/ObjCExceptionCatcher.h;
 				SWIFT_VERSION = 5.0;
 			};
 			name = Debug;
@@ -989,6 +988,7 @@
 				PRODUCT_NAME = Dopishi;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_MODULE_NAME = LangSwitcher;
+				SWIFT_OBJC_BRIDGING_HEADER = LangSwitcher/Sources/Services/ObjCExceptionCatcher.h;
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;

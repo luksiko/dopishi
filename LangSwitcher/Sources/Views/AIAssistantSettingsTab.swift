@@ -1,6 +1,103 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+// MARK: - Completions Settings Tab
+
+struct CompletionsSettingsTab: View {
+    @EnvironmentObject var settingsManager: SettingsManager
+    @EnvironmentObject var l10n: LocalizationManager
+    var openShortcuts: (ShortcutSection) -> Void = { _ in }
+
+    var body: some View {
+        Form {
+            // MARK: - Master Toggle
+            Section(l10n.t("general.autocompletion")) {
+                Toggle(l10n.t("autocompletion.enabled"), isOn: $settingsManager.autoCompletionEnabled)
+                    .font(.headline)
+
+                Text(l10n.t("autocompletion.desc"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if settingsManager.autoCompletionEnabled {
+                // MARK: - Acceptance Behavior
+                Section(l10n.t("completions.section.acceptance")) {
+                    Toggle(l10n.t("autocompletion.acceptEntirePhrase"), isOn: $settingsManager.autoCompletionAcceptEntirePhrase)
+                    Text(l10n.t("autocompletion.acceptEntirePhraseDesc"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Toggle(l10n.t("autocompletion.includeTrailingSpace"), isOn: $settingsManager.autoCompletionIncludeTrailingSpace)
+                    Text(l10n.t("autocompletion.includeTrailingSpaceDesc"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Toggle(l10n.t("autocompletion.includeTrailingPunctuation"), isOn: $settingsManager.autoCompletionIncludeTrailingPunctuation)
+                    Text(l10n.t("autocompletion.includeTrailingPunctuationDesc"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                // MARK: - Suggestions Tuning
+                Section(l10n.t("completions.section.tuning")) {
+                    Stepper("\(l10n.t("autocompletion.minPrefixLength")) \(settingsManager.autoCompletionMinPrefixLength)", value: $settingsManager.autoCompletionMinPrefixLength, in: 2...5)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(l10n.t("autocompletion.delay"))
+                            Spacer()
+                            Text("\(Int(settingsManager.autoCompletionDelay * 1000)) \(l10n.t("common.ms"))")
+                                .font(.subheadline)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        Slider(value: $settingsManager.autoCompletionDelay, in: 0.0...0.30, step: 0.025)
+                    }
+                    .padding(.vertical, 2)
+
+                    Toggle(l10n.t("autocompletion.includeCrossLayout"), isOn: $settingsManager.autoCompletionIncludeCrossLayout)
+                    Text(l10n.t("autocompletion.crossLayoutDesc"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Toggle(l10n.t("autocompletion.suggestProfanity"), isOn: $settingsManager.autoCompletionSuggestProfanity)
+                    Text(l10n.t("autocompletion.suggestProfanityDesc"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    HStack {
+                        Toggle(l10n.t("autocompletion.fim"), isOn: $settingsManager.proFimEnabled)
+                        Spacer()
+                        ProBadge()
+                    }
+                    .padding(.top, 2)
+
+                    Text(l10n.t("autocompletion.fimDesc"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                // MARK: - Shortcuts Link
+                Section(l10n.t("shortcuts.link.sectionTitle")) {
+                    ShortcutLinkRow(
+                        title: l10n.t("shortcuts.section.completions"),
+                        currentValue: "\(settingsManager.autoCompletionAcceptKey.displayName) · \(settingsManager.autoCompletionAcceptAllKey.displayName)"
+                    ) {
+                        openShortcuts(.completions)
+                    }
+                }
+
+                // MARK: - Interactive Sandbox
+                Section {
+                    CompletionDemoTextField()
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
 // MARK: - AI Assistant Settings Tab
 
 struct AIAssistantSettingsTab: View {
@@ -18,7 +115,6 @@ struct AIAssistantSettingsTab: View {
 
     @State private var modelToDelete: RecommendedAIModel?
     @State private var showDeleteAlert = false
-    @State private var showResetStatsAlert = false
     @State private var showClearHistoryAlert = false
 
     var body: some View {
@@ -140,144 +236,6 @@ struct AIAssistantSettingsTab: View {
                     }
                 }
                 .padding(.vertical, 4)
-            }
-
-            // MARK: - Time Saved Banner
-            Section {
-                TimeSavedBanner()
-            }
-
-            // MARK: - Interactive Sandbox
-            Section {
-                CompletionDemoTextField()
-            }
-
-            // MARK: - Section 1: Autocompletion Core
-            Section(l10n.t("general.autocompletion")) {
-                Toggle(l10n.t("autocompletion.enabled"), isOn: $settingsManager.autoCompletionEnabled)
-
-                Text(l10n.t("autocompletion.desc"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                if settingsManager.autoCompletionEnabled {
-                    Picker(l10n.t("autocompletion.displayMode"), selection: $settingsManager.autoCompletionDisplayMode) {
-                        ForEach(AutocompletionDisplayMode.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
-                        }
-                    }
-
-                    Text(settingsManager.autoCompletionDisplayMode.description)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Stepper("\(l10n.t("autocompletion.minPrefixLength")) \(settingsManager.autoCompletionMinPrefixLength)", value: $settingsManager.autoCompletionMinPrefixLength, in: 2...5)
-
-                    Stepper("\(l10n.t("autocompletion.maxSuggestions")) \(settingsManager.autoCompletionMaxSuggestions)", value: $settingsManager.autoCompletionMaxSuggestions, in: 1...6)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(l10n.t("autocompletion.delay"))
-                            Spacer()
-                            Text("\(Int(settingsManager.autoCompletionDelay * 1000)) \(l10n.t("common.ms"))")
-                                .font(.subheadline)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-                        Slider(value: $settingsManager.autoCompletionDelay, in: 0.0...0.30, step: 0.025)
-                    }
-                    .padding(.vertical, 2)
-
-                    Toggle(l10n.t("autocompletion.includeCrossLayout"), isOn: $settingsManager.autoCompletionIncludeCrossLayout)
-
-                    Toggle(l10n.t("autocompletion.suggestProfanity"), isOn: $settingsManager.autoCompletionSuggestProfanity)
-
-                    HStack {
-                        Toggle(l10n.t("autocompletion.fim"), isOn: $settingsManager.proFimEnabled)
-                        Spacer()
-                        ProBadge()
-                    }
-                    .padding(.top, 4)
-
-                    Text(l10n.t("autocompletion.fimDesc"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            // MARK: - Section 2: Autocompletion Keybindings
-            if settingsManager.autoCompletionEnabled {
-                Section(l10n.t("autocompletion.shortcutsSection")) {
-                    HStack {
-                        Text(l10n.t("autocompletion.completeNextWord"))
-                        Spacer()
-                        Picker("", selection: $settingsManager.autoCompletionAcceptKey) {
-                            ForEach(AutocompletionAcceptKey.allCases) { key in
-                                Text(key.displayName).tag(key)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .frame(width: 170)
-                    }
-
-                    if settingsManager.autoCompletionAcceptKey == .custom {
-                        AutocompletionKeyRecorderView(
-                            keyCode: $settingsManager.autoCompletionCustomKeyCode,
-                            modifiers: $settingsManager.autoCompletionCustomModifiers
-                        )
-                    }
-
-                    Toggle(l10n.t("autocompletion.includeTrailingSpace"), isOn: $settingsManager.autoCompletionIncludeTrailingSpace)
-
-                    Toggle(l10n.t("autocompletion.acceptEntirePhrase"), isOn: $settingsManager.autoCompletionAcceptEntirePhrase)
-
-                    Toggle(l10n.t("autocompletion.includeTrailingPunctuation"), isOn: $settingsManager.autoCompletionIncludeTrailingPunctuation)
-
-                    HStack {
-                        Text(l10n.t("autocompletion.triggerFullCompletion"))
-                        Spacer()
-                        Picker("", selection: $settingsManager.autoCompletionAcceptAllKey) {
-                            ForEach(AutocompletionAcceptAllKey.allCases) { key in
-                                Text(key.displayName).tag(key)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .frame(width: 170)
-                    }
-
-                    if settingsManager.autoCompletionAcceptAllKey == .custom {
-                        AutocompletionKeyRecorderView(
-                            keyCode: $settingsManager.autoCompletionCustomAcceptAllKeyCode,
-                            modifiers: $settingsManager.autoCompletionCustomAcceptAllModifiers
-                        )
-                    }
-
-                    HStack {
-                        Text(l10n.t("autocompletion.whenEscapePressed"))
-                        Spacer()
-                        Picker("", selection: $settingsManager.autoCompletionEscapeAction) {
-                            ForEach(AutocompletionEscapeAction.allCases) { action in
-                                Text(action.displayName).tag(action)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .frame(width: 200)
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(l10n.t("autocompletion.forceActivate"))
-                            .font(.subheadline)
-                        AutocompletionKeyRecorderView(
-                            title: "",
-                            keyCode: $settingsManager.autoCompletionForceActivateKeyCode,
-                            modifiers: $settingsManager.autoCompletionForceActivateModifiers,
-                            canClear: true,
-                            enabled: $settingsManager.autoCompletionForceActivateEnabled
-                        )
-                    }
-
-                    Toggle(l10n.t("autocompletion.useNumberShortcuts"), isOn: $settingsManager.autoCompletionUseNumberShortcuts)
-                }
             }
 
             Section(l10n.t("ai.instructions.title")) {
@@ -697,55 +655,6 @@ struct AIAssistantSettingsTab: View {
                             }
                         }
                         .padding(.top, 2)
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-
-            // MARK: - Section 8: Extended Statistics
-            Section(l10n.t("ai.stats.title")) {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 16) {
-                        statCard(
-                            title: l10n.t("ai.stats.savedChars"),
-                            value: settingsManager.savedCharactersCount.formatted(),
-                            icon: "character.cursor.ibeam",
-                            color: .blue
-                        )
-                        statCard(
-                            title: l10n.t("ai.stats.savedClicks"),
-                            value: settingsManager.savedClicksCount.formatted(),
-                            icon: "hand.tap",
-                            color: .purple
-                        )
-                        statCard(
-                            title: l10n.t("ai.stats.conversions"),
-                            value: settingsManager.conversionCount.formatted(),
-                            icon: "arrow.2.squarepath",
-                            color: .green
-                        )
-                    }
-
-                    HStack {
-                        Spacer()
-                        Button(role: .destructive) {
-                            showResetStatsAlert = true
-                        } label: {
-                            Text(l10n.t("ai.stats.reset"))
-                        }
-                        .buttonStyle(.borderless)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .confirmationDialog(
-                            l10n.t("ai.stats.resetConfirm"),
-                            isPresented: $showResetStatsAlert,
-                            titleVisibility: .visible
-                        ) {
-                            Button(l10n.t("ai.stats.reset"), role: .destructive) {
-                                settingsManager.resetStatistics()
-                            }
-                            Button(l10n.t("common.cancel"), role: .cancel) {}
-                        }
                     }
                 }
                 .padding(.vertical, 4)

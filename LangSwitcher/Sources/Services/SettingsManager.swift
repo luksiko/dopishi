@@ -145,6 +145,14 @@ final class SettingsManager: ObservableObject {
         }
     }
 
+    /// Master toggle for voice dictation feature
+    @Published var dictationEnabled: Bool {
+        didSet {
+            defaults.set(dictationEnabled, forKey: Keys.dictationEnabled)
+            NotificationCenter.default.post(name: .dictationKeyChanged, object: nil)
+        }
+    }
+
     /// Dedicated single key for toggling voice dictation (SFSpeechRecognizer)
     @Published var dictationKey: LayoutSwitchKey {
         didSet {
@@ -830,6 +838,7 @@ final class SettingsManager: ObservableObject {
         static let enabledLayouts = "enabledLayouts"
         static let useDoubleShift = "useDoubleShift"
         static let layoutSwitchKey = "layoutSwitchKey"
+        static let dictationEnabled = "dictationEnabled"
         static let dictationKey = "dictationKey"
         static let dictationLanguageMode = "dictationLanguageMode"
         static let hotkeyKeyCode = "hotkeyKeyCode"
@@ -923,7 +932,14 @@ final class SettingsManager: ObservableObject {
         self.layoutSwitchKey = savedLayoutSwitchKey.flatMap { LayoutSwitchKey(rawValue: $0) } ?? .disabled
 
         let savedDictationKey = defaults.string(forKey: Keys.dictationKey)
-        self.dictationKey = savedDictationKey.flatMap { LayoutSwitchKey(rawValue: $0) } ?? .disabled
+        let resolvedDictationKey = savedDictationKey.flatMap { LayoutSwitchKey(rawValue: $0) } ?? .disabled
+        self.dictationKey = resolvedDictationKey
+
+        if defaults.object(forKey: Keys.dictationEnabled) != nil {
+            self.dictationEnabled = defaults.bool(forKey: Keys.dictationEnabled)
+        } else {
+            self.dictationEnabled = (resolvedDictationKey != .disabled)
+        }
 
         let savedDictationLanguageMode = defaults.string(forKey: Keys.dictationLanguageMode)
         self.dictationLanguageMode = savedDictationLanguageMode.flatMap { DictationLanguageMode(rawValue: $0) } ?? .followLayout
@@ -1004,8 +1020,7 @@ final class SettingsManager: ObservableObject {
         self.autoCompletionToggleGlobalEnabled = defaults.object(forKey: Keys.autoCompletionToggleGlobalEnabled) as? Bool ?? false
         self.autoCompletionIncludeCrossLayout = defaults.object(forKey: Keys.autoCompletionIncludeCrossLayout) as? Bool ?? true
         self.autoCompletionSuggestProfanity = defaults.object(forKey: Keys.autoCompletionSuggestProfanity) as? Bool ?? false // Default: OFF
-        let savedDisplayMode = defaults.object(forKey: Keys.autoCompletionDisplayMode) as? Int
-        self.autoCompletionDisplayMode = AutocompletionDisplayMode(rawValue: savedDisplayMode ?? AutocompletionDisplayMode.ghostText.rawValue) ?? .ghostText
+        self.autoCompletionDisplayMode = .ghostText
         let savedDelay = defaults.object(forKey: Keys.autoCompletionDelay) as? Double
         if let saved = savedDelay, abs(saved - 0.035) < 0.001 {
             self.autoCompletionDelay = 0.150

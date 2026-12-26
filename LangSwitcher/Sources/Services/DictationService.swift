@@ -60,18 +60,73 @@ enum DictationDelta {
         // if we cannot verify the exact tail in AX, append only the new suffix instead of backspacing.
         if updated.lowercased().hasPrefix(previous.lowercased()),
            verifiedBeforeCaret?.hasSuffix(previous) != true {
+            guard nextChars.count >= prevChars.count else {
+                return (0, "")
+            }
             let suffix = String(nextChars[prevChars.count...])
             return (0, suffix)
         }
 
-        // Only allow backspaces if AX confirms our previously inserted tail is actually at the caret.
-        let tailToDelete = String(prevChars[common...])
-        if let beforeCaret = verifiedBeforeCaret, beforeCaret.hasSuffix(tailToDelete) {
+        // Only allow backspaces if AX confirms our previously inserted phrase (or its trailing window)
+        // is actually right before the caret, so moving the cursor cannot delete unrelated text.
+        let verificationSuffix = previous.count > 180 ? String(previous.suffix(180)) : previous
+        if let beforeCaret = verifiedBeforeCaret, beforeCaret.hasSuffix(verificationSuffix) {
             return (backspaceCount, insertion)
+        }
+
+        // Unverified punctuation/case revision (common in Electron/Chrome/terminals where AX context is nil):
+        // append only the new words beyond the already-inserted normalized word prefix to avoid freezing.
+        let appended = unverifiedAppendSuffix(from: previous, to: updated)
+        if !appended.isEmpty {
+            return (0, appended)
         }
 
         // Unverified shrink/rewrite: never send blind backspaces that could delete user's existing text.
         return (0, "")
+    }
+
+    private struct WordToken {
+        let normalized: String
+        let endIndex: String.Index
+    }
+
+    private static func wordTokens(in text: String) -> [WordToken] {
+        var tokens: [WordToken] = []
+        var currentStart: String.Index?
+        var idx = text.startIndex
+        while idx < text.endIndex {
+            let ch = text[idx]
+            if ch.isLetter || ch.isNumber {
+                if currentStart == nil {
+                    currentStart = idx
+                }
+            } else if let start = currentStart {
+                tokens.append(WordToken(normalized: text[start..<idx].lowercased(), endIndex: idx))
+                currentStart = nil
+            }
+            idx = text.index(after: idx)
+        }
+        if let start = currentStart {
+            tokens.append(WordToken(normalized: text[start..<text.endIndex].lowercased(), endIndex: text.endIndex))
+        }
+        return tokens
+    }
+
+    private static func unverifiedAppendSuffix(from previous: String, to updated: String) -> String {
+        let prevWords = wordTokens(in: previous)
+        guard !prevWords.isEmpty else { return "" }
+        let updatedWords = wordTokens(in: updated)
+        guard updatedWords.count > prevWords.count else { return "" }
+        for i in 0..<prevWords.count {
+            if prevWords[i].normalized != updatedWords[i].normalized {
+                return ""
+            }
+        }
+        var suffix = String(updated[updatedWords[prevWords.count - 1].endIndex...])
+        if previous.hasSuffix(" ") && suffix.hasPrefix(" ") {
+            suffix.removeFirst()
+        }
+        return suffix
     }
 }
 
@@ -83,6 +138,7 @@ final class DictationService {
 
     enum State: Equatable {
         case idle
+        case starting
         case listening(localeID: String)
         case finalizing
     }
@@ -91,6 +147,9 @@ final class DictationService {
     var isActive: Bool { state != .idle }
 
     private var audioEngine: AVAudioEngine?
+    private var audioConfigObserver: NSObjectProtocol?
+    private var escapeGlobalMonitor: Any?
+    private var escapeLocalMonitor: Any?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var speechRecognizer: SFSpeechRecognizer?
@@ -132,6 +191,8 @@ final class DictationService {
         switch state {
         case .idle:
             start(accessibilityService: accessibilityService)
+        case .starting:
+            cancel()
         case .listening:
             stopAndInsert(accessibilityService: accessibilityService)
         case .finalizing:
@@ -158,10 +219,12 @@ final class DictationService {
     private func start(accessibilityService: AccessibilityService) {
         sessionGeneration &+= 1
         let generation = sessionGeneration
+        state = .starting
         requestPermissionsIfNeeded { [weak self] granted in
             guard let self, self.sessionGeneration == generation else { return }
             guard granted else {
                 NSLog("[LangSwitcher] Dictation: microphone or speech recognition permission denied")
+                self.state = .idle
                 self.overlayPanel.showTemporaryMessage(LocalizationManager.shared.t("dictation.permissionDenied"))
                 return
             }
@@ -170,7 +233,7 @@ final class DictationService {
     }
 
     private func beginListening(accessibilityService: AccessibilityService, generation: UInt64) {
-        guard state == .idle, self.sessionGeneration == generation else { return }
+        guard state == .starting, self.sessionGeneration == generation else { return }
 
         let currentLayoutLang = KeyboardLayoutDetector.getCurrentLayout()?.languageCode
         let mode = SettingsManager.shared.dictationLanguageMode
@@ -179,6 +242,8 @@ final class DictationService {
 
         guard let recognizer, recognizer.isAvailable else {
             NSLog("[LangSwitcher] Dictation: SFSpeechRecognizer unavailable for '\(localeID)'")
+            teardownAudioAndRecognition()
+            state = .idle
             overlayPanel.showTemporaryMessage(LocalizationManager.shared.t("dictation.unavailable"))
             return
         }
@@ -191,30 +256,79 @@ final class DictationService {
             request.requiresOnDeviceRecognition = true
         }
 
-        let engine = self.audioEngine ?? AVAudioEngine()
+        let engine = AVAudioEngine()
         self.audioEngine = engine
-        let inputNode = engine.inputNode
-        let recordingFormat = inputNode.outputFormat(forBus: 0)
-        guard recordingFormat.sampleRate > 0, recordingFormat.channelCount > 0 else {
-            NSLog("[LangSwitcher] Dictation: invalid audio input format")
-            overlayPanel.showTemporaryMessage(LocalizationManager.shared.t("dictation.unavailable"))
-            return
-        }
-
-        inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak request] buffer, _ in
-            request?.append(buffer)
-        }
-
-        do {
-            engine.prepare()
-            try engine.start()
-        } catch {
-            NSLog("[LangSwitcher] Dictation: failed to start AVAudioEngine: \(error.localizedDescription)")
+        var formatValid = false
+        var setupError: NSError?
+        let setupSucceeded = LSRunCatchingObjCException({
+            let inputNode = engine.inputNode
+            let recordingFormat = inputNode.outputFormat(forBus: 0)
+            guard recordingFormat.sampleRate > 0, recordingFormat.channelCount > 0 else {
+                return
+            }
+            formatValid = true
             inputNode.removeTap(onBus: 0)
+            // Pass format: nil so AVAudioEngine matches the active hardware input format after sleep/device switches.
+            inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak request] buffer, _ in
+                request?.append(buffer)
+            }
+            engine.prepare()
+        }, &setupError)
+
+        guard setupSucceeded else {
+            NSLog("[LangSwitcher] Dictation: audio tap setup threw ObjC exception: \(setupError?.localizedDescription ?? "unknown")")
+            teardownAudioAndRecognition()
+            state = .idle
             overlayPanel.showTemporaryMessage(LocalizationManager.shared.t("dictation.unavailable"))
             return
         }
+
+        guard formatValid else {
+            NSLog("[LangSwitcher] Dictation: invalid audio input format")
+            teardownAudioAndRecognition()
+            state = .idle
+            overlayPanel.showTemporaryMessage(LocalizationManager.shared.t("dictation.unavailable"))
+            return
+        }
+
+        var startObjCError: NSError?
+        var startSwiftError: Error?
+        let startSucceeded = LSRunCatchingObjCException({
+            do {
+                try engine.start()
+            } catch {
+                startSwiftError = error
+            }
+        }, &startObjCError)
+
+        if !startSucceeded || startSwiftError != nil {
+            let reason = startObjCError?.localizedDescription ?? startSwiftError?.localizedDescription ?? "unknown"
+            NSLog("[LangSwitcher] Dictation: failed to start AVAudioEngine: \(reason)")
+            teardownAudioAndRecognition()
+            state = .idle
+            overlayPanel.showTemporaryMessage(LocalizationManager.shared.t("dictation.unavailable"))
+            return
+        }
+
+        let sessionGen = self.sessionGeneration
+        audioConfigObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: nil
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.sessionGeneration == sessionGen else { return }
+                guard case .listening = self.state else { return }
+                NSLog("[LangSwitcher] Dictation: audio configuration changed during listening")
+                if !self.latestTranscript.isEmpty, let service = self.pendingAccessibilityService {
+                    self.stopAndInsert(accessibilityService: service)
+                } else {
+                    self.cancel()
+                }
+            }
+        }
+
+        installEscapeMonitors()
 
         self.speechRecognizer = recognizer
         self.recognitionRequest = request
@@ -228,8 +342,6 @@ final class DictationService {
 
         overlayPanel.showListening(languageBadge: currentLanguageBadge, transcript: "")
         NSSound(named: "Tink")?.play()
-
-        let sessionGen = self.sessionGeneration
         self.recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             Task { @MainActor [weak self] in
                 guard let self, self.sessionGeneration == sessionGen else { return }
@@ -282,11 +394,23 @@ final class DictationService {
         state = .finalizing
         pendingAccessibilityService = accessibilityService
 
+        removeEscapeMonitors()
+        if let observer = audioConfigObserver {
+            NotificationCenter.default.removeObserver(observer)
+            audioConfigObserver = nil
+        }
+
         if let engine = audioEngine {
             if engine.isRunning {
                 engine.stop()
             }
-            engine.inputNode.removeTap(onBus: 0)
+            var stopError: NSError?
+            let ok = LSRunCatchingObjCException({
+                engine.inputNode.removeTap(onBus: 0)
+            }, &stopError)
+            if !ok {
+                NSLog("[LangSwitcher] Dictation: removeTap in stopAndInsert threw ObjC exception: \(stopError?.localizedDescription ?? "unknown")")
+            }
         }
         recognitionRequest?.endAudio()
 
@@ -298,13 +422,14 @@ final class DictationService {
         }
 
         let generation = sessionGeneration
+        let timeout: TimeInterval = (latestTranscript.isEmpty && insertedTranscript.isEmpty) ? 0.35 : 1.2
         let workItem = DispatchWorkItem { [weak self] in
             guard let self, self.sessionGeneration == generation else { return }
             self.didReceiveFinalResult = true
             self.flushPendingTranscript()
         }
         finalizeWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: workItem)
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: workItem)
     }
 
     private func flushPendingTranscript() {
@@ -357,13 +482,61 @@ final class DictationService {
         overlayPanel.hide()
     }
 
+    private func installEscapeMonitors() {
+        removeEscapeMonitors()
+        escapeGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard Self.isPlainEscape(event) else { return }
+            Task { @MainActor [weak self] in
+                guard let self, case .listening = self.state else { return }
+                self.cancel()
+            }
+        }
+        escapeLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard Self.isPlainEscape(event) else { return event }
+            Task { @MainActor [weak self] in
+                guard let self, case .listening = self.state else { return }
+                self.cancel()
+            }
+            return event
+        }
+    }
+
+    private func removeEscapeMonitors() {
+        if let monitor = escapeGlobalMonitor {
+            NSEvent.removeMonitor(monitor)
+            escapeGlobalMonitor = nil
+        }
+        if let monitor = escapeLocalMonitor {
+            NSEvent.removeMonitor(monitor)
+            escapeLocalMonitor = nil
+        }
+    }
+
+    private static func isPlainEscape(_ event: NSEvent) -> Bool {
+        guard event.keyCode == 53 else { return false }
+        let mods = event.modifierFlags.intersection([.command, .option, .control])
+        return mods.isEmpty
+    }
+
     private func teardownAudioAndRecognition() {
+        removeEscapeMonitors()
+        if let observer = audioConfigObserver {
+            NotificationCenter.default.removeObserver(observer)
+            audioConfigObserver = nil
+        }
         if let engine = audioEngine {
             if engine.isRunning {
                 engine.stop()
             }
-            engine.inputNode.removeTap(onBus: 0)
-            engine.reset()
+            var teardownError: NSError?
+            let ok = LSRunCatchingObjCException({
+                engine.inputNode.removeTap(onBus: 0)
+                engine.reset()
+            }, &teardownError)
+            if !ok {
+                NSLog("[LangSwitcher] Dictation: audio teardown threw ObjC exception: \(teardownError?.localizedDescription ?? "unknown")")
+            }
+            self.audioEngine = nil
         }
         recognitionRequest?.endAudio()
         recognitionRequest = nil
@@ -524,7 +697,9 @@ private final class DictationOverlayPanel {
     }
 
     private func positionPanel(_ panel: NSPanel) {
-        let screen = NSScreen.main ?? NSScreen.screens.first
+        let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) })
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
         guard let frame = screen?.visibleFrame else { return }
         let x = frame.midX - panel.frame.width / 2
         let y = frame.maxY - panel.frame.height - 24
