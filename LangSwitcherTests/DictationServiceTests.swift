@@ -12,6 +12,89 @@ final class DictationServiceTests: XCTestCase {
         XCTAssertEqual(DictationCandidateSelector.localeIdentifier(forLayoutLanguageCode: nil), "en-US")
     }
 
+    func testCandidateSelectorQualityUsesCommonWordsAndScriptPenalty() {
+        let ruText = "Его жена несколько дней стоит иногда тошнота и слабость Boy is them"
+        let ruQuality = DictationCandidateSelector.evaluateCandidateQuality(transcript: ruText, localeID: "ru-RU")
+        XCTAssertGreaterThan(ruQuality.scriptMatchRatio, 0.6)
+        XCTAssertGreaterThan(ruQuality.validWordRatio, 0.8)
+        XCTAssertGreaterThan(ruQuality.commonWordCount, 4)
+
+        let ruMisheardEnglish = "Hello how are you doing today my friend"
+        let ruWrongQuality = DictationCandidateSelector.evaluateCandidateQuality(transcript: ruMisheardEnglish, localeID: "ru-RU")
+        let enRightQuality = DictationCandidateSelector.evaluateCandidateQuality(transcript: ruMisheardEnglish, localeID: "en-US")
+        let ruWrongCandidate = DictationRecognitionCandidate(
+            localeID: "ru-RU",
+            transcript: ruMisheardEnglish,
+            averageConfidence: 0,
+            validWordRatio: ruWrongQuality.validWordRatio,
+            validWordCount: ruWrongQuality.validWordCount,
+            scriptMatchRatio: ruWrongQuality.scriptMatchRatio,
+            commonWordRatio: ruWrongQuality.commonWordRatio,
+            commonWordCount: ruWrongQuality.commonWordCount
+        )
+        let enRightCandidate = DictationRecognitionCandidate(
+            localeID: "en-US",
+            transcript: ruMisheardEnglish,
+            averageConfidence: 0,
+            validWordRatio: enRightQuality.validWordRatio,
+            validWordCount: enRightQuality.validWordCount,
+            scriptMatchRatio: enRightQuality.scriptMatchRatio,
+            commonWordRatio: enRightQuality.commonWordRatio,
+            commonWordCount: enRightQuality.commonWordCount
+        )
+        XCTAssertEqual(DictationCandidateSelector.pickBest(from: [ruWrongCandidate, enRightCandidate]), enRightCandidate)
+
+        let ruRealText = "Раз два три проверка микрофона"
+        let enGibberishText = "Ras duatri previero que micrafuna"
+        let ruRealQuality = DictationCandidateSelector.evaluateCandidateQuality(transcript: ruRealText, localeID: "ru-RU")
+        let enGibberishQuality = DictationCandidateSelector.evaluateCandidateQuality(transcript: enGibberishText, localeID: "en-US")
+        let ruRealCandidate = DictationRecognitionCandidate(
+            localeID: "ru-RU",
+            transcript: ruRealText,
+            averageConfidence: 0,
+            validWordRatio: ruRealQuality.validWordRatio,
+            validWordCount: ruRealQuality.validWordCount,
+            scriptMatchRatio: ruRealQuality.scriptMatchRatio,
+            commonWordRatio: ruRealQuality.commonWordRatio,
+            commonWordCount: ruRealQuality.commonWordCount
+        )
+        let enGibberish = DictationRecognitionCandidate(
+            localeID: "en-US",
+            transcript: enGibberishText,
+            averageConfidence: 0,
+            validWordRatio: enGibberishQuality.validWordRatio,
+            validWordCount: enGibberishQuality.validWordCount,
+            scriptMatchRatio: enGibberishQuality.scriptMatchRatio,
+            commonWordRatio: enGibberishQuality.commonWordRatio,
+            commonWordCount: enGibberishQuality.commonWordCount
+        )
+        XCTAssertEqual(DictationCandidateSelector.pickBest(from: [enGibberish, ruRealCandidate]), ruRealCandidate)
+    }
+
+    func testCandidateSelectorDoesNotBiasFrequencyScoreAgainstUnsupportedLanguage() {
+        let deCandidate = DictationRecognitionCandidate(
+            localeID: "de-DE",
+            transcript: "guten morgen wie geht es dir heute",
+            averageConfidence: 0,
+            validWordRatio: 1.0,
+            validWordCount: 7,
+            scriptMatchRatio: 1.0,
+            commonWordRatio: 0.0,
+            commonWordCount: 0
+        )
+        let enCandidate = DictationRecognitionCandidate(
+            localeID: "en-US",
+            transcript: "good morning how are you",
+            averageConfidence: 0,
+            validWordRatio: 1.0,
+            validWordCount: 5,
+            scriptMatchRatio: 1.0,
+            commonWordRatio: 1.0,
+            commonWordCount: 5
+        )
+        XCTAssertEqual(DictationCandidateSelector.pickBest(from: [enCandidate, deCandidate]), deCandidate)
+    }
+
     func testDictationDeltaAppendAndRevision() {
         let append = DictationDelta.diff(from: "Привет", to: "Привет как дела")
         XCTAssertEqual(append.backspaceCount, 0)

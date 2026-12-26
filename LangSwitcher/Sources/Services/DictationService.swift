@@ -124,9 +124,49 @@ struct DictationRecognitionCandidate: Equatable {
     let averageConfidence: Float
     let validWordRatio: Double
     let validWordCount: Int
+    let scriptMatchRatio: Double
+    let commonWordRatio: Double
+    let commonWordCount: Int
+
+    init(
+        localeID: String,
+        transcript: String,
+        averageConfidence: Float,
+        validWordRatio: Double,
+        validWordCount: Int,
+        scriptMatchRatio: Double = 1.0,
+        commonWordRatio: Double = 0.0,
+        commonWordCount: Int = 0
+    ) {
+        self.localeID = localeID
+        self.transcript = transcript
+        self.averageConfidence = averageConfidence
+        self.validWordRatio = validWordRatio
+        self.validWordCount = validWordCount
+        self.scriptMatchRatio = scriptMatchRatio
+        self.commonWordRatio = commonWordRatio
+        self.commonWordCount = commonWordCount
+    }
+}
+
+struct DictationCandidateQuality: Equatable {
+    let validWordRatio: Double
+    let validWordCount: Int
+    let scriptMatchRatio: Double
+    let commonWordRatio: Double
+    let commonWordCount: Int
 }
 
 enum DictationCandidateSelector {
+    private static let commonWordMaxRank = 15_000
+    private static let maxEvaluatedWords = 80
+
+    /// Returns true when `LanguageWordlists` has frequency ranks for the given locale.
+    static func supportsFrequencyRanking(forLocaleID localeID: String) -> Bool {
+        let lang = String(localeID.prefix(2)).lowercased()
+        return lang == "ru" || lang == "en"
+    }
+
     /// Maps a keyboard layout language code to an `SFSpeechRecognizer` locale identifier.
     static func localeIdentifier(forLayoutLanguageCode code: String?) -> String {
         switch code?.lowercased() {
@@ -157,6 +197,8 @@ enum DictationCandidateSelector {
     }
 
     /// Picks the highest-scoring transcription across parallel language recognizers.
+    /// Frequency-list signals are applied only when every candidate locale has a frequency table,
+    /// avoiding artificial bias against languages such as German, French, Spanish, or Ukrainian.
     static func pickBest(from candidates: [DictationRecognitionCandidate]) -> DictationRecognitionCandidate? {
         let nonEmpty = candidates.filter {
             !$0.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -164,33 +206,81 @@ enum DictationCandidateSelector {
         guard !nonEmpty.isEmpty else { return nil }
         if nonEmpty.count == 1 { return nonEmpty[0] }
 
+        let includeCommonWords = nonEmpty.allSatisfy { supportsFrequencyRanking(forLocaleID: $0.localeID) }
         return nonEmpty.max { lhs, rhs in
-            score(for: lhs) < score(for: rhs)
+            score(for: lhs, includeCommonWords: includeCommonWords) < score(for: rhs, includeCommonWords: includeCommonWords)
         }
     }
 
-    static func score(for candidate: DictationRecognitionCandidate) -> Double {
+    static func score(for candidate: DictationRecognitionCandidate, includeCommonWords: Bool = true) -> Double {
         let confidencePart = Double(max(0, candidate.averageConfidence)) * 2.0
         let validityPart = candidate.validWordRatio * 1.4
         let countPart = min(1.8, Double(candidate.validWordCount) * 0.15)
-        return confidencePart + validityPart + countPart
+        let commonPart = includeCommonWords
+            ? (candidate.commonWordRatio * 1.2 + min(1.2, Double(candidate.commonWordCount) * 0.12))
+            : 0.0
+        let scriptPenalty = candidate.scriptMatchRatio < 0.5 ? (0.5 - candidate.scriptMatchRatio) * 2.0 : 0.0
+        return confidencePart + validityPart + countPart + commonPart - scriptPenalty
     }
 
-    /// Computes dictionary validity ratio and valid word count for a candidate transcript in its locale.
+    /// Computes script match ratio, spell-check validity, and wordlist frequency signals for a candidate transcript.
+    /// Validity and frequency ratios are evaluated against in-script words so an occasional foreign-script tail
+    /// does not unfairly discard an otherwise valid transcript.
+    /// Evaluation is capped to the first `maxEvaluatedWords` words to keep `@MainActor` latency bounded on long dictations.
     @MainActor
-    static func evaluateWordValidity(transcript: String, localeID: String) -> (ratio: Double, validCount: Int) {
+    static func evaluateCandidateQuality(transcript: String, localeID: String) -> DictationCandidateQuality {
         let lang = String(localeID.prefix(2)).lowercased()
+        let wordlistLang = LanguageWordlists.language(forCode: lang)
         let words = transcript
             .components(separatedBy: CharacterSet.letters.inverted)
             .filter { $0.count >= 2 }
-        guard !words.isEmpty else { return (0, 0) }
+            .prefix(maxEvaluatedWords)
+        guard !words.isEmpty else {
+            return DictationCandidateQuality(
+                validWordRatio: 0,
+                validWordCount: 0,
+                scriptMatchRatio: 0,
+                commonWordRatio: 0,
+                commonWordCount: 0
+            )
+        }
+
+        var inScriptCount = 0
         var valid = 0
+        var common = 0
         for word in words {
+            guard SpellCheckService.shared.matchesExpectedScript(word: word, language: lang) else {
+                continue
+            }
+            inScriptCount += 1
             if SpellCheckService.shared.isValidWord(word, language: lang) {
                 valid += 1
             }
+            if let wordlistLang,
+               let rank = LanguageWordlists.rank(of: word, in: wordlistLang),
+               rank < commonWordMaxRank {
+                common += 1
+            }
         }
-        return (Double(valid) / Double(words.count), valid)
+
+        let scriptRatio = Double(inScriptCount) / Double(words.count)
+        guard inScriptCount > 0 else {
+            return DictationCandidateQuality(
+                validWordRatio: 0,
+                validWordCount: 0,
+                scriptMatchRatio: 0,
+                commonWordRatio: 0,
+                commonWordCount: 0
+            )
+        }
+
+        return DictationCandidateQuality(
+            validWordRatio: Double(valid) / Double(inScriptCount),
+            validWordCount: valid,
+            scriptMatchRatio: scriptRatio,
+            commonWordRatio: Double(common) / Double(inScriptCount),
+            commonWordCount: common
+        )
     }
 }
 
@@ -806,7 +896,7 @@ final class DictationService {
 
     private func refreshBestTranscript() {
         let candidates: [DictationRecognitionCandidate] = streams.map { stream in
-            let validity = DictationCandidateSelector.evaluateWordValidity(
+            let quality = DictationCandidateSelector.evaluateCandidateQuality(
                 transcript: stream.transcript,
                 localeID: stream.localeID
             )
@@ -814,13 +904,17 @@ final class DictationService {
                 localeID: stream.localeID,
                 transcript: stream.transcript,
                 averageConfidence: stream.averageConfidence,
-                validWordRatio: validity.ratio,
-                validWordCount: validity.validCount
+                validWordRatio: quality.validWordRatio,
+                validWordCount: quality.validWordCount,
+                scriptMatchRatio: quality.scriptMatchRatio,
+                commonWordRatio: quality.commonWordRatio,
+                commonWordCount: quality.commonWordCount
             )
         }
         if let best = DictationCandidateSelector.pickBest(from: candidates) {
+            let includeCommon = candidates.allSatisfy { DictationCandidateSelector.supportsFrequencyRanking(forLocaleID: $0.localeID) }
             let summary = candidates.map { c in
-                let s = String(format: "%.2f", DictationCandidateSelector.score(for: c))
+                let s = String(format: "%.2f", DictationCandidateSelector.score(for: c, includeCommonWords: includeCommon))
                 let conf = String(format: "%.2f", c.averageConfidence)
                 return "\(c.localeID):len=\(c.transcript.count),valid=\(c.validWordCount),conf=\(conf),score=\(s)"
             }.joined(separator: " | ")

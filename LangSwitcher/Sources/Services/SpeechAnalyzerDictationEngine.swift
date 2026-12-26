@@ -1,48 +1,79 @@
 import Foundation
 import AVFoundation
 import Speech
+import os
 
 // MARK: - Apple SpeechAnalyzer Dictation Engine (macOS 26+)
 
 @available(macOS 26.0, *)
 enum SpeechAnalyzerDictationEngine {
+    private static let logger = Logger(subsystem: "com.dopishi.app", category: "Dictation")
+
+    private struct ResolvedTarget {
+        let locale: Locale
+        let useDictationTranscriber: Bool
+    }
+
     static var isAvailable: Bool {
         SpeechTranscriber.isAvailable
     }
 
-    /// Transcribes recorded 16 kHz mono PCM samples using Apple's new macOS 26+ `SpeechAnalyzer` / `SpeechTranscriber`.
-    /// Checks all enabled system locales that are installed on-device and returns the winning transcript and locale.
+    /// Transcribes recorded 16 kHz mono PCM samples using Apple's macOS 26+ `SpeechAnalyzer`.
+    /// Prefers `SpeechTranscriber` when installed for a locale (e.g. English, German, French, Spanish),
+    /// and falls back to `DictationTranscriber` for locales unsupported by `SpeechTranscriber`
+    /// (such as Russian, Ukrainian, and Polish).
     static func transcribe(samples16k: [Float], localeIdentifiers: [String]) async -> (transcript: String, localeID: String)? {
         guard isAvailable else { return nil }
         guard samples16k.count >= 4_000 else { return nil } // >= 0.25s
 
-        let installed = await SpeechTranscriber.installedLocales
-        var targetLocales: [Locale] = []
+        let installedSpeech = await SpeechTranscriber.installedLocales
+        let installedDictation = await DictationTranscriber.installedLocales
+        var targets: [ResolvedTarget] = []
 
-        for id in localeIdentifiers {
-            let requested = Locale(identifier: id)
-            if let match = await SpeechTranscriber.supportedLocale(equivalentTo: requested) {
-                let isInstalled = installed.contains { $0.identifier == match.identifier || $0.language.languageCode == match.language.languageCode }
-                if isInstalled && !targetLocales.contains(where: { $0.language.languageCode == match.language.languageCode }) {
-                    targetLocales.append(match)
-                }
+        func appendIfUnique(_ locale: Locale, useDictation: Bool) {
+            if !targets.contains(where: { $0.locale.language.languageCode == locale.language.languageCode }) {
+                targets.append(ResolvedTarget(locale: locale, useDictationTranscriber: useDictation))
             }
         }
 
-        // If none of the requested locales matched installedLocales list, fall back to the first supported one.
-        if targetLocales.isEmpty, let firstID = localeIdentifiers.first,
-           let supported = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: firstID)) {
-            targetLocales = [supported]
+        for id in localeIdentifiers {
+            let requested = Locale(identifier: id)
+
+            if let speechMatch = await SpeechTranscriber.supportedLocale(equivalentTo: requested),
+               installedSpeech.contains(where: { $0.identifier == speechMatch.identifier || $0.language.languageCode == speechMatch.language.languageCode }) {
+                appendIfUnique(speechMatch, useDictation: false)
+                continue
+            }
+
+            if let dictationMatch = await DictationTranscriber.supportedLocale(equivalentTo: requested),
+               installedDictation.contains(where: { $0.identifier == dictationMatch.identifier || $0.language.languageCode == dictationMatch.language.languageCode }) {
+                appendIfUnique(dictationMatch, useDictation: true)
+            }
         }
-        guard !targetLocales.isEmpty else { return nil }
+
+        // If none of the requested locales matched installedLocales, fall back to the first supported one.
+        if targets.isEmpty, let firstID = localeIdentifiers.first {
+            let requested = Locale(identifier: firstID)
+            if let speechMatch = await SpeechTranscriber.supportedLocale(equivalentTo: requested) {
+                targets = [ResolvedTarget(locale: speechMatch, useDictationTranscriber: false)]
+            } else if let dictationMatch = await DictationTranscriber.supportedLocale(equivalentTo: requested) {
+                targets = [ResolvedTarget(locale: dictationMatch, useDictationTranscriber: true)]
+            }
+        }
+        guard !targets.isEmpty else { return nil }
+
+        let targetSummary = targets.map {
+            "\($0.locale.identifier)(\($0.useDictationTranscriber ? "dictation" : "speech"))"
+        }.joined(separator: ", ")
+        logger.info("SpeechAnalyzer targets=[\(targetSummary, privacy: .public)]")
 
         let candidates: [DictationRecognitionCandidate] = await withTaskGroup(
             of: DictationRecognitionCandidate?.self
         ) { group in
-            for locale in targetLocales {
+            for target in targets {
                 group.addTask {
                     guard !Task.isCancelled else { return nil }
-                    return await transcribeSingle(samples16k: samples16k, locale: locale)
+                    return await transcribeSingle(samples16k: samples16k, target: target)
                 }
             }
             var collected: [DictationRecognitionCandidate] = []
@@ -55,18 +86,68 @@ enum SpeechAnalyzerDictationEngine {
         }
 
         if let best = DictationCandidateSelector.pickBest(from: candidates) {
-            NSLog("[LangSwitcher] SpeechAnalyzer winner=%@ (len=%d)", best.localeID, best.transcript.count)
+            let includeCommon = candidates.allSatisfy { DictationCandidateSelector.supportsFrequencyRanking(forLocaleID: $0.localeID) }
+            let summary = candidates.map { c in
+                let s = String(format: "%.2f", DictationCandidateSelector.score(for: c, includeCommonWords: includeCommon))
+                let script = String(format: "%.2f", c.scriptMatchRatio)
+                let common = String(format: "%.2f", c.commonWordRatio)
+                return "\(c.localeID):len=\(c.transcript.count),valid=\(c.validWordCount),common=\(c.commonWordCount)(\(common)),script=\(script),score=\(s)"
+            }.joined(separator: " | ")
+            logger.info("SpeechAnalyzer winner=\(best.localeID, privacy: .public) [\(summary, privacy: .public)]")
             return (best.transcript, best.localeID)
         }
         return nil
     }
 
-    private static func transcribeSingle(samples16k: [Float], locale: Locale) async -> DictationRecognitionCandidate? {
-        let transcriber = SpeechTranscriber(
-            locale: locale,
-            preset: .transcription
-        )
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
+    private static func transcribeSingle(samples16k: [Float], target: ResolvedTarget) async -> DictationRecognitionCandidate? {
+        let locale = target.locale
+        if target.useDictationTranscriber {
+            let transcriber = DictationTranscriber(locale: locale, preset: .longDictation)
+            return await runAnalyzer(
+                samples16k: samples16k,
+                locale: locale,
+                moduleName: "DictationTranscriber",
+                module: transcriber,
+                collectText: {
+                    var segments: [String] = []
+                    for try await result in transcriber.results {
+                        let piece = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !piece.isEmpty {
+                            segments.append(piece)
+                        }
+                    }
+                    return segments.joined(separator: " ")
+                }
+            )
+        } else {
+            let transcriber = SpeechTranscriber(locale: locale, preset: .transcription)
+            return await runAnalyzer(
+                samples16k: samples16k,
+                locale: locale,
+                moduleName: "SpeechTranscriber",
+                module: transcriber,
+                collectText: {
+                    var segments: [String] = []
+                    for try await result in transcriber.results {
+                        let piece = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !piece.isEmpty {
+                            segments.append(piece)
+                        }
+                    }
+                    return segments.joined(separator: " ")
+                }
+            )
+        }
+    }
+
+    private static func runAnalyzer<M: SpeechModule>(
+        samples16k: [Float],
+        locale: Locale,
+        moduleName: String,
+        module: M,
+        collectText: @escaping @Sendable () async throws -> String
+    ) async -> DictationRecognitionCandidate? {
+        let analyzer = SpeechAnalyzer(modules: [module])
 
         return await withTaskCancellationHandler {
             do {
@@ -90,7 +171,7 @@ enum SpeechAnalyzerDictationEngine {
                 }
 
                 let targetFormat = await SpeechAnalyzer.bestAvailableAudioFormat(
-                    compatibleWith: [transcriber],
+                    compatibleWith: [module],
                     considering: inputFormat16k
                 ) ?? inputFormat16k
 
@@ -98,14 +179,7 @@ enum SpeechAnalyzerDictationEngine {
                 try await analyzer.prepareToAnalyze(in: analysisBuffer.format)
 
                 let resultsTask = Task<String, Error> {
-                    var segments: [String] = []
-                    for try await result in transcriber.results {
-                        let piece = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !piece.isEmpty {
-                            segments.append(piece)
-                        }
-                    }
-                    return segments.joined(separator: " ")
+                    try await collectText()
                 }
                 defer { resultsTask.cancel() }
 
@@ -120,8 +194,8 @@ enum SpeechAnalyzerDictationEngine {
                 let text = try await resultsTask.value.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { return nil }
 
-                let validity = await MainActor.run {
-                    DictationCandidateSelector.evaluateWordValidity(
+                let quality = await MainActor.run {
+                    DictationCandidateSelector.evaluateCandidateQuality(
                         transcript: text,
                         localeID: locale.identifier
                     )
@@ -129,12 +203,15 @@ enum SpeechAnalyzerDictationEngine {
                 return DictationRecognitionCandidate(
                     localeID: locale.identifier,
                     transcript: text,
-                    averageConfidence: 0.75,
-                    validWordRatio: validity.ratio,
-                    validWordCount: validity.validCount
+                    averageConfidence: 0.0,
+                    validWordRatio: quality.validWordRatio,
+                    validWordCount: quality.validWordCount,
+                    scriptMatchRatio: quality.scriptMatchRatio,
+                    commonWordRatio: quality.commonWordRatio,
+                    commonWordCount: quality.commonWordCount
                 )
             } catch {
-                NSLog("[LangSwitcher] SpeechAnalyzer[%@] failed: %@", locale.identifier, error.localizedDescription)
+                logger.error("\(moduleName, privacy: .public)[\(locale.identifier, privacy: .public)] failed: \(error.localizedDescription, privacy: .public)")
                 return nil
             }
         } onCancel: {
