@@ -352,14 +352,41 @@ struct DictationSettingsTab: View {
                     openShortcuts(.dictation)
                 }
 
-                Picker(l10n.t("dictation.language"), selection: $settingsManager.dictationLanguageMode) {
-                    ForEach(DictationLanguageMode.allCases) { mode in
+                Picker(l10n.t("dictation.activationMode"), selection: $settingsManager.dictationActivationMode) {
+                    ForEach(DictationActivationMode.allCases) { mode in
                         Text(mode.displayName).tag(mode)
                     }
                 }
                 .disabled(!settingsManager.dictationEnabled)
 
-                Text(l10n.t("dictation.hint"))
+                if settingsManager.dictationEnabled &&
+                    settingsManager.dictationActivationMode == .holdToTalk &&
+                    settingsManager.dictationKey == .capsLock {
+                    Text(l10n.t("dictation.activation.capsLockFallback"))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+
+                Toggle(l10n.t("dictation.liveTyping"), isOn: $settingsManager.dictationLiveTyping)
+                    .disabled(!settingsManager.dictationEnabled)
+
+                Text(l10n.t("dictation.liveTyping.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle(l10n.t("dictation.aiPunctuation"), isOn: $settingsManager.dictationAIPunctuation)
+                    .disabled(!settingsManager.dictationEnabled || settingsManager.dictationLiveTyping || !settingsManager.isAIAllowed)
+
+                Text(l10n.t("dictation.aiPunctuation.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Text(l10n.t(
+                    settingsManager.dictationActivationMode == .holdToTalk &&
+                    settingsManager.dictationKey != .capsLock
+                        ? "dictation.hint.holdToTalk"
+                        : "dictation.hint.toggle"
+                ))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

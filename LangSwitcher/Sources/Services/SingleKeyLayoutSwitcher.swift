@@ -53,12 +53,7 @@ final class SingleKeyDetector {
         
         // Target modifier key changed
         if keyCode == targetKeyCode {
-            let isDown: Bool
-            if let mask = targetKey.deviceMask, (UInt32(truncatingIfNeeded: flagsRaw) & mask) != 0 {
-                isDown = true
-            } else {
-                isDown = isModifierDownFallback(flagsRaw: flagsRaw)
-            }
+            let isDown = targetKey.isPressed(flagsRaw: flagsRaw)
             
             if isDown {
                 // Key pressed down
@@ -87,36 +82,91 @@ final class SingleKeyDetector {
             return false
         }
     }
-    
-    private func isModifierDownFallback(flagsRaw: UInt) -> Bool {
-        let flags = NSEvent.ModifierFlags(rawValue: flagsRaw)
-        switch targetKey {
-        case .rightOption, .leftOption:
-            return flags.contains(.option)
-        case .rightCommand, .leftCommand:
-            return flags.contains(.command)
-        case .rightShift, .leftShift:
-            return flags.contains(.shift)
-        case .rightControl, .leftControl:
-            return flags.contains(.control)
-        case .fn:
-            return flags.contains(.function)
-        default:
-            return false
+}
+
+// MARK: - Hold-To-Talk Detector
+/// Pure state detector for push-to-talk modifier holds (press to start, release to stop).
+final class HoldToTalkDetector {
+    enum Event: Equatable {
+        case none
+        case pressed
+        case released
+        case comboCancelled
+    }
+
+    var targetKey: LayoutSwitchKey = .disabled
+    /// Another key or mouse event within this window after press is treated as a shortcut combo.
+    /// After this window, accidental clicks/keys do not cancel or suppress release.
+    var comboGraceDuration: TimeInterval = 0.35
+
+    private(set) var isKeyDown: Bool = false
+    private(set) var keyDownTime: TimeInterval = 0
+    private(set) var comboUsed: Bool = false
+
+    func reset() {
+        isKeyDown = false
+        keyDownTime = 0
+        comboUsed = false
+    }
+
+    /// Called when any non-target key or mouse event occurs.
+    /// Returns `.comboCancelled` once if the target modifier was just pressed (shortcut combo).
+    func notifyOtherEventOccurred(timestamp: TimeInterval) -> Event {
+        guard isKeyDown, !comboUsed else { return .none }
+        guard timestamp - keyDownTime <= comboGraceDuration else { return .none }
+        comboUsed = true
+        return .comboCancelled
+    }
+
+    /// Process a `flagsChanged` event for push-to-talk.
+    func handleModifierChange(keyCode: UInt16, flagsRaw: UInt, timestamp: TimeInterval) -> Event {
+        guard targetKey != .disabled,
+              targetKey != .capsLock,
+              let targetKeyCode = targetKey.keyCode else {
+            return .none
+        }
+
+        if keyCode == targetKeyCode {
+            let isDown = targetKey.isPressed(flagsRaw: flagsRaw)
+
+            if isDown {
+                guard !isKeyDown else { return .none }
+                isKeyDown = true
+                keyDownTime = timestamp
+                comboUsed = false
+                return .pressed
+            } else {
+                guard isKeyDown else { return .none }
+                let hadCombo = comboUsed
+                reset()
+                return hadCombo ? .none : .released
+            }
+        } else {
+            return notifyOtherEventOccurred(timestamp: timestamp)
         }
     }
 }
 
 // MARK: - Single Key Layout Switcher
-/// Listens globally for a single key press (e.g. Right Option, Caps Lock) and triggers layout switching
+/// Listens globally for a single key press (e.g. Right Option, Caps Lock) and triggers layout switching or push-to-talk.
 final class SingleKeyLayoutSwitcher {
     
     typealias SwitchAction = () -> Void
+
+    private enum Mode {
+        case tap
+        case hold
+    }
     
+    private var mode: Mode = .tap
     private var action: SwitchAction?
+    private var holdPressAction: SwitchAction?
+    private var holdReleaseAction: SwitchAction?
+    private var holdComboCancelAction: SwitchAction?
     private var registeredKey: LayoutSwitchKey = .disabled
     private var isUsingEventTap: Bool = false
     let detector = SingleKeyDetector()
+    let holdDetector = HoldToTalkDetector()
     
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -132,12 +182,13 @@ final class SingleKeyLayoutSwitcher {
         unregister()
     }
     
-    /// Register a designated key for layout switching
+    /// Register a designated key for layout switching (tap mode)
     func register(key: LayoutSwitchKey, action: @escaping SwitchAction) {
         unregister()
         
         guard key != .disabled else { return }
         
+        self.mode = .tap
         self.action = action
         self.registeredKey = key
         detector.targetKey = key
@@ -152,16 +203,53 @@ final class SingleKeyLayoutSwitcher {
         }
     }
 
+    /// Register a designated modifier key for push-to-talk (hold mode).
+    func registerHold(
+        key: LayoutSwitchKey,
+        onPress: @escaping SwitchAction,
+        onRelease: @escaping SwitchAction,
+        onComboCancel: @escaping SwitchAction
+    ) {
+        unregister()
+
+        guard key != .disabled, key != .capsLock else { return }
+
+        self.mode = .hold
+        self.holdPressAction = onPress
+        self.holdReleaseAction = onRelease
+        self.holdComboCancelAction = onComboCancel
+        self.registeredKey = key
+        holdDetector.targetKey = key
+
+        if installEventTap() {
+            isUsingEventTap = true
+        } else {
+            isUsingEventTap = false
+            NSLog("[LangSwitcher] SingleKeyLayoutSwitcher: CGEventTap not available for hold mode, falling back to NSEvent monitors")
+            installNSEventMonitors()
+        }
+    }
+
     /// Upgrades from NSEvent fallback monitors to a CGEventTap once Accessibility permission is granted.
     func upgradeToEventTapIfNeeded() {
         guard !isUsingEventTap,
               registeredKey != .disabled,
-              let savedAction = action,
               AXIsProcessTrusted() else {
             return
         }
-        NSLog("[LangSwitcher] SingleKeyLayoutSwitcher: Accessibility granted, upgrading to CGEventTap for \(registeredKey.rawValue)")
-        register(key: registeredKey, action: savedAction)
+        let key = registeredKey
+        switch mode {
+        case .tap:
+            guard let savedAction = action else { return }
+            NSLog("[LangSwitcher] SingleKeyLayoutSwitcher: Accessibility granted, upgrading to CGEventTap for \(key.rawValue)")
+            register(key: key, action: savedAction)
+        case .hold:
+            guard let onPress = holdPressAction,
+                  let onRelease = holdReleaseAction,
+                  let onComboCancel = holdComboCancelAction else { return }
+            NSLog("[LangSwitcher] SingleKeyLayoutSwitcher: Accessibility granted, upgrading hold mode to CGEventTap for \(key.rawValue)")
+            registerHold(key: key, onPress: onPress, onRelease: onRelease, onComboCancel: onComboCancel)
+        }
     }
     
     /// Unregister all active monitors and event taps
@@ -183,11 +271,17 @@ final class SingleKeyLayoutSwitcher {
         if let m = mouseGlobalMonitor { NSEvent.removeMonitor(m); mouseGlobalMonitor = nil }
         if let m = mouseLocalMonitor { NSEvent.removeMonitor(m); mouseLocalMonitor = nil }
         
+        mode = .tap
         action = nil
+        holdPressAction = nil
+        holdReleaseAction = nil
+        holdComboCancelAction = nil
         registeredKey = .disabled
         isUsingEventTap = false
         detector.reset()
         detector.targetKey = .disabled
+        holdDetector.reset()
+        holdDetector.targetKey = .disabled
     }
     
     // MARK: - Event Tap
@@ -225,19 +319,52 @@ final class SingleKeyLayoutSwitcher {
         if mouseGlobalMonitor == nil {
             let mouseEvents: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
             mouseGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouseEvents) { [weak self] _ in
-                self?.detector.notifyOtherEventOccurred()
+                self?.handleOtherEvent()
             }
         }
         if mouseLocalMonitor == nil {
             let mouseEvents: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
             mouseLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: mouseEvents) { [weak self] event in
-                self?.detector.notifyOtherEventOccurred()
+                self?.handleOtherEvent()
                 return event
             }
         }
         
-        NSLog("[LangSwitcher] SingleKeyLayoutSwitcher: CGEventTap installed successfully for key \(detector.targetKey.rawValue)")
+        NSLog("[LangSwitcher] SingleKeyLayoutSwitcher: CGEventTap installed successfully for key \(registeredKey.rawValue)")
         return true
+    }
+
+    private func handleOtherEvent() {
+        switch mode {
+        case .tap:
+            detector.notifyOtherEventOccurred()
+        case .hold:
+            let now = ProcessInfo.processInfo.systemUptime
+            if holdDetector.notifyOtherEventOccurred(timestamp: now) == .comboCancelled {
+                DispatchQueue.main.async { [weak self] in
+                    self?.holdComboCancelAction?()
+                }
+            }
+        }
+    }
+
+    private func dispatchHoldEvent(_ event: HoldToTalkDetector.Event) {
+        switch event {
+        case .none:
+            break
+        case .pressed:
+            DispatchQueue.main.async { [weak self] in
+                self?.holdPressAction?()
+            }
+        case .released:
+            DispatchQueue.main.async { [weak self] in
+                self?.holdReleaseAction?()
+            }
+        case .comboCancelled:
+            DispatchQueue.main.async { [weak self] in
+                self?.holdComboCancelAction?()
+            }
+        }
     }
     
     private func handleCGEvent(
@@ -253,35 +380,46 @@ final class SingleKeyLayoutSwitcher {
         }
         
         if type == .keyDown {
-            detector.notifyOtherEventOccurred()
+            handleOtherEvent()
             return Unmanaged.passUnretained(event)
         }
         
         if type == .flagsChanged {
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             let flagsRaw = UInt(event.flags.rawValue)
-            let now = ProcessInfo.processInfo.systemUptime
-            
-            let shouldTrigger = detector.handleModifierChange(
-                keyCode: keyCode,
-                flagsRaw: flagsRaw,
-                timestamp: now
-            )
-            
-            // Caps Lock special handling: always consume the event to prevent OS caps-lock toggle
-            if detector.targetKey == .capsLock && keyCode == 57 {
+
+            switch mode {
+            case .tap:
+                let now = ProcessInfo.processInfo.systemUptime
+                let shouldTrigger = detector.handleModifierChange(
+                    keyCode: keyCode,
+                    flagsRaw: flagsRaw,
+                    timestamp: now
+                )
+                
+                // Caps Lock special handling: always consume the event to prevent OS caps-lock toggle
+                if detector.targetKey == .capsLock && keyCode == 57 {
+                    if shouldTrigger {
+                        DispatchQueue.main.async { [weak self] in
+                            self?.action?()
+                        }
+                    }
+                    return nil
+                }
+                
                 if shouldTrigger {
                     DispatchQueue.main.async { [weak self] in
                         self?.action?()
                     }
                 }
-                return nil
-            }
-            
-            if shouldTrigger {
-                DispatchQueue.main.async { [weak self] in
-                    self?.action?()
-                }
+            case .hold:
+                let now = ProcessInfo.processInfo.systemUptime
+                let holdEvent = holdDetector.handleModifierChange(
+                    keyCode: keyCode,
+                    flagsRaw: flagsRaw,
+                    timestamp: now
+                )
+                dispatchHoldEvent(holdEvent)
             }
         }
         
@@ -301,35 +439,46 @@ final class SingleKeyLayoutSwitcher {
         }
         
         keyGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] _ in
-            self?.detector.notifyOtherEventOccurred()
+            self?.handleOtherEvent()
         }
         
         keyLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            self?.detector.notifyOtherEventOccurred()
+            self?.handleOtherEvent()
             return event
         }
         
         let mouseEvents: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         mouseGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouseEvents) { [weak self] _ in
-            self?.detector.notifyOtherEventOccurred()
+            self?.handleOtherEvent()
         }
         mouseLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: mouseEvents) { [weak self] event in
-            self?.detector.notifyOtherEventOccurred()
+            self?.handleOtherEvent()
             return event
         }
     }
     
     private func handleNSEventFlags(_ event: NSEvent) {
-        let now = ProcessInfo.processInfo.systemUptime
-        let shouldTrigger = detector.handleModifierChange(
-            keyCode: event.keyCode,
-            flagsRaw: event.modifierFlags.rawValue,
-            timestamp: now
-        )
-        if shouldTrigger {
-            DispatchQueue.main.async { [weak self] in
-                self?.action?()
+        switch mode {
+        case .tap:
+            let now = ProcessInfo.processInfo.systemUptime
+            let shouldTrigger = detector.handleModifierChange(
+                keyCode: event.keyCode,
+                flagsRaw: event.modifierFlags.rawValue,
+                timestamp: now
+            )
+            if shouldTrigger {
+                DispatchQueue.main.async { [weak self] in
+                    self?.action?()
+                }
             }
+        case .hold:
+            let now = ProcessInfo.processInfo.systemUptime
+            let holdEvent = holdDetector.handleModifierChange(
+                keyCode: event.keyCode,
+                flagsRaw: event.modifierFlags.rawValue,
+                timestamp: now
+            )
+            dispatchHoldEvent(holdEvent)
         }
     }
 }

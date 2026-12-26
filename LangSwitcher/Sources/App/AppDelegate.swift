@@ -69,6 +69,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         
         // Setup status bar
         statusBarController = StatusBarController(settingsManager: settingsManager)
+
+        // Start Sparkle updater immediately at launch so scheduled background checks run
+        // even if the user never opens Settings or clicks "Check for Updates…".
+        _ = UpdateManager.shared
         
         // Register hotkeys
         registerHotkey()
@@ -243,10 +247,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSLog("[LangSwitcher] Dictation key conflicts with layout switch key (\(settingsManager.dictationKey.rawValue)); disabling dictation listener")
             return
         }
-        dictationSwitcher.register(key: settingsManager.dictationKey) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                DictationService.shared.toggle(accessibilityService: self.accessibilityService)
+        if settingsManager.dictationActivationMode == .holdToTalk &&
+            settingsManager.dictationKey != .capsLock {
+            dictationSwitcher.registerHold(
+                key: settingsManager.dictationKey,
+                onPress: { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        DictationService.shared.startDictation(accessibilityService: self.accessibilityService)
+                    }
+                },
+                onRelease: { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        DictationService.shared.stopDictation(accessibilityService: self.accessibilityService)
+                    }
+                },
+                onComboCancel: {
+                    MainActor.assumeIsolated {
+                        DictationService.shared.cancel()
+                    }
+                }
+            )
+        } else {
+            dictationSwitcher.register(key: settingsManager.dictationKey) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    DictationService.shared.toggle(accessibilityService: self.accessibilityService)
+                }
             }
         }
     }

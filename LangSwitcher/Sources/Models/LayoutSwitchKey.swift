@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 
 // MARK: - Layout Switch Key
 /// Dedicated single key for toggling/cycling system keyboard layout
@@ -45,6 +46,46 @@ enum LayoutSwitchKey: String, CaseIterable, Identifiable, Codable {
         case .leftShift: return 0x0002    // NX_DEVICELSHIFTKEYMASK
         case .leftControl: return 0x0001  // NX_DEVICELCTLKEYMASK
         default: return nil
+        }
+    }
+
+    /// Device-dependent mask for the modifier family (both left and right keys).
+    private var familyDeviceMask: UInt32? {
+        switch self {
+        case .rightOption, .leftOption: return 0x0060
+        case .rightCommand, .leftCommand: return 0x0018
+        case .rightShift, .leftShift: return 0x0006
+        case .rightControl, .leftControl: return 0x2001
+        default: return nil
+        }
+    }
+
+    /// Returns whether this modifier key is currently pressed in the given raw modifier flags.
+    func isPressed(flagsRaw: UInt) -> Bool {
+        let raw32 = UInt32(truncatingIfNeeded: flagsRaw)
+        if let mask = deviceMask {
+            if (raw32 & mask) != 0 {
+                return true
+            }
+            // If another key in the same modifier family is held, do not fall back to generic flags.
+            if let familyMask = familyDeviceMask, (raw32 & familyMask) != 0 {
+                return false
+            }
+        }
+        let flags = NSEvent.ModifierFlags(rawValue: flagsRaw)
+        switch self {
+        case .rightOption, .leftOption:
+            return flags.contains(.option)
+        case .rightCommand, .leftCommand:
+            return flags.contains(.command)
+        case .rightShift, .leftShift:
+            return flags.contains(.shift)
+        case .rightControl, .leftControl:
+            return flags.contains(.control)
+        case .fn:
+            return flags.contains(.function)
+        default:
+            return false
         }
     }
     

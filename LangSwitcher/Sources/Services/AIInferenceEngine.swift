@@ -1411,4 +1411,64 @@ final class AIInferenceEngine: ObservableObject {
         }
         return result
     }
+
+    // MARK: - Dictation Punctuation Polishing
+
+    /// Uses the loaded local Metal model to restore punctuation and capitalization
+    /// on a completed dictation transcript without changing any spoken words.
+    func polishDictationText(_ text: String, localeID: String) async -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 12 else { return nil }
+        guard await ensureRunning() else { return nil }
+        guard await AILocalEngine.shared.isLoaded else { return nil }
+
+        let isRussian = localeID.lowercased().hasPrefix("ru") ||
+            localeID.lowercased().hasPrefix("uk") ||
+            Self.containsCyrillic(trimmed)
+
+        let systemPrompt = isRussian
+            ? "Ты редактор голосовой диктовки. Оформи текст красиво и грамотно: расставь все запятые (в том числе перед «но», «а», «что», «когда», «хотя», «если»), точки, вопросительные и восклицательные знаки, заглавные буквы, раздели слипшиеся слова и исправь мелкие оговорки распознавания речи (окончания/падежи). Сохрани смысл и формулировки говорящего. НЕ отвечай на вопросы внутри текста. Верни только готовый текст без пояснений и лишних кавычек."
+            : "You are a voice dictation editor. Polish the transcript cleanly: add all commas, periods, question marks, exclamation marks, and proper capitalization, split glued words, and fix minor speech-to-text grammar slips while preserving the speaker's meaning and phrasing. Do NOT answer questions inside the text. Return only the polished text without explanations or surrounding quotes."
+
+        let messages: [(role: String, content: String)] = [
+            (role: "system", content: systemPrompt),
+            (role: "user", content: trimmed)
+        ]
+
+        let hasTemplate = await AILocalEngine.shared.hasChatTemplate()
+        let prompt: String
+        if hasTemplate, let rendered = await AILocalEngine.shared.applyChatTemplate(messages: messages, addAssistant: true) {
+            if rendered.contains("<think>") || rendered.contains("<|im_start|>assistant") {
+                prompt = Self.appendingClosedThinkingBlock(to: rendered)
+            } else {
+                prompt = rendered
+            }
+        } else {
+            prompt = "\(systemPrompt)\n\nInput:\n\(trimmed)\n\nOutput:\n"
+        }
+
+        let maxTokens = min(512, max(64, trimmed.count + 48))
+        let stopSequences = [
+            "<|im_end|>", "<|endoftext|>", "<|im_start|>",
+            "<end_of_turn>", "<start_of_turn>", "<|turn>", "<turn|>",
+            "<eos>", "<|eot_id|>", "\n\n"
+        ]
+
+        do {
+            let rawOutput = try await AILocalEngine.shared.generateContinuation(
+                prompt: prompt,
+                maxTokens: maxTokens,
+                temperature: 0.0,
+                stopSequences: stopSequences,
+                stopAtWordBoundary: false,
+                requireLeadingSpace: false
+            )
+            let sanitized = DictationPunctuationGuard.sanitize(original: trimmed, candidate: rawOutput)
+            NSLog("[LangSwitcher] Dictation AI punctuation: \(sanitized != nil ? "applied" : "rejected") (in=\(trimmed.count), out=\(rawOutput.count))")
+            return sanitized
+        } catch {
+            NSLog("[LangSwitcher] Dictation AI punctuation failed: \(error.localizedDescription)")
+            return nil
+        }
+    }
 }

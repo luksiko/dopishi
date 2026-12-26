@@ -1,4 +1,5 @@
 import XCTest
+import AVFoundation
 @testable import LangSwitcher
 
 @MainActor
@@ -124,5 +125,177 @@ final class DictationServiceTests: XCTestCase {
         XCTAssertFalse(service.isActive)
         service.cancel()
         XCTAssertEqual(service.state, .idle)
+    }
+
+    func testDictationActivationModeCodableAndDisplayNames() throws {
+        for mode in DictationActivationMode.allCases {
+            let data = try JSONEncoder().encode(mode)
+            let decoded = try JSONDecoder().decode(DictationActivationMode.self, from: data)
+            XCTAssertEqual(decoded, mode)
+            XCTAssertFalse(mode.displayName.isEmpty)
+        }
+    }
+
+    func testDictationShouldFlushDuringListeningRespectsLiveTyping() {
+        XCTAssertFalse(DictationService.shouldFlushDuringListening(liveTyping: false))
+        XCTAssertTrue(DictationService.shouldFlushDuringListening(liveTyping: true))
+    }
+
+    func testShouldAttemptAIPunctuationRespectsAIAllowedAndFlags() {
+        XCTAssertTrue(DictationService.shouldAttemptAIPunctuation(
+            isFinalizing: true,
+            didReceiveFinalResult: true,
+            liveTyping: false,
+            didPolishWithAI: false,
+            insertedTranscript: "",
+            aiPunctuationEnabled: true,
+            isAIAllowed: true,
+            latestTranscript: "привет как дела"
+        ))
+        XCTAssertFalse(DictationService.shouldAttemptAIPunctuation(
+            isFinalizing: true,
+            didReceiveFinalResult: true,
+            liveTyping: false,
+            didPolishWithAI: false,
+            insertedTranscript: "",
+            aiPunctuationEnabled: true,
+            isAIAllowed: false,
+            latestTranscript: "привет как дела"
+        ))
+        XCTAssertFalse(DictationService.shouldAttemptAIPunctuation(
+            isFinalizing: true,
+            didReceiveFinalResult: true,
+            liveTyping: true,
+            didPolishWithAI: false,
+            insertedTranscript: "",
+            aiPunctuationEnabled: true,
+            isAIAllowed: true,
+            latestTranscript: "привет как дела"
+        ))
+    }
+
+    func testDictationStopIsSafeWhenIdle() {
+        let service = DictationService()
+        service.stopDictation(accessibilityService: AccessibilityService())
+        XCTAssertEqual(service.state, .idle)
+    }
+
+    func testAudioMeterNormalizedLevelBoundsAndMonotonicity() {
+        XCTAssertEqual(DictationAudioMeter.normalizedLevel(fromRMS: 0), 0)
+        XCTAssertEqual(DictationAudioMeter.normalizedLevel(fromRMS: 0.0001), 0)
+        let quiet = DictationAudioMeter.normalizedLevel(fromRMS: 0.01)   // -40 dB -> 0.25
+        let normal = DictationAudioMeter.normalizedLevel(fromRMS: 0.05)  // ~-26 dB -> ~0.60
+        let loud = DictationAudioMeter.normalizedLevel(fromRMS: 0.5)     // -6 dB -> 1.0
+        XCTAssertGreaterThan(quiet, 0.2)
+        XCTAssertLessThan(quiet, 0.3)
+        XCTAssertGreaterThan(normal, quiet)
+        XCTAssertEqual(loud, 1.0)
+    }
+
+    func testAudioMeterMetricsCapturesHighFrequencyDetail() {
+        let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
+        let lowBuf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 512)!
+        lowBuf.frameLength = 512
+        let highBuf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 512)!
+        highBuf.frameLength = 512
+
+        for i in 0..<512 {
+            // Low-frequency smooth tone vs high-frequency alternating signal of same amplitude
+            lowBuf.floatChannelData![0][i] = 0.1 * sin(Float(i) * 0.05)
+            highBuf.floatChannelData![0][i] = (i % 2 == 0) ? 0.1 : -0.1
+        }
+        let lowMetrics = DictationAudioMeter.metrics(from: lowBuf)
+        let highMetrics = DictationAudioMeter.metrics(from: highBuf)
+        XCTAssertGreaterThan(lowMetrics.level, 0.5)
+        XCTAssertGreaterThan(highMetrics.detail, lowMetrics.detail)
+    }
+
+    func testCandidateSelectorResolvesEnabledSystemLayouts() {
+        XCTAssertEqual(
+            DictationCandidateSelector.resolvedLocaleIdentifiers(from: ["en", "ru"]),
+            ["en-US", "ru-RU"]
+        )
+        XCTAssertEqual(
+            DictationCandidateSelector.resolvedLocaleIdentifiers(from: ["en", "en", "ru", "de", "fr"], maxCount: 3),
+            ["en-US", "ru-RU", "de-DE"]
+        )
+        XCTAssertEqual(
+            DictationCandidateSelector.resolvedLocaleIdentifiers(from: []),
+            ["ru-RU", "en-US"]
+        )
+    }
+
+    func testCandidateSelectorPicksHigherConfidenceAndDictionaryValidity() {
+        let ru = DictationRecognitionCandidate(
+            localeID: "ru-RU",
+            transcript: "Привет как дела",
+            averageConfidence: 0.91,
+            validWordRatio: 1.0,
+            validWordCount: 3
+        )
+        let enNoise = DictationRecognitionCandidate(
+            localeID: "en-US",
+            transcript: "pre vet cock",
+            averageConfidence: 0.25,
+            validWordRatio: 0.33,
+            validWordCount: 1
+        )
+        XCTAssertEqual(DictationCandidateSelector.pickBest(from: [enNoise, ru]), ru)
+
+        let enValid = DictationRecognitionCandidate(
+            localeID: "en-US",
+            transcript: "hello how are you doing today",
+            averageConfidence: 0,
+            validWordRatio: 1.0,
+            validWordCount: 6
+        )
+        let ruGibberish = DictationRecognitionCandidate(
+            localeID: "ru-RU",
+            transcript: "хэллоу хау ар ю",
+            averageConfidence: 0,
+            validWordRatio: 0.25,
+            validWordCount: 1
+        )
+        XCTAssertEqual(DictationCandidateSelector.pickBest(from: [ruGibberish, enValid]), enValid)
+    }
+
+    func testPunctuationGuardAcceptsPunctuationAndCasingOnly() {
+        let raw = "А ты ставишь запятые когда идёт произнесение текста может быть что-то новое узнаешь когда пойдём домой"
+        let punctuated = "А ты ставишь запятые, когда идет произнесение текста? Может быть, что-то новое узнаешь, когда пойдем домой."
+        XCTAssertEqual(
+            DictationPunctuationGuard.sanitize(original: raw, candidate: punctuated),
+            punctuated
+        )
+    }
+
+    func testPunctuationGuardStripsQuotesAndThinkingMarkup() {
+        let raw = "привет как дела"
+        let wrapped = "<think>add comma and question mark</think>\n«Привет, как дела?»"
+        XCTAssertEqual(
+            DictationPunctuationGuard.sanitize(original: raw, candidate: wrapped),
+            "Привет, как дела?"
+        )
+        let gemmaWrapped = "<|thought>format punctuation<thought|>Привет, как дела?"
+        XCTAssertEqual(
+            DictationPunctuationGuard.sanitize(original: raw, candidate: gemmaWrapped),
+            "Привет, как дела?"
+        )
+    }
+
+    func testPunctuationGuardAllowsGluedWordsAndMinorASREndingFixes() {
+        let raw = "Например ты ставишь запятые перед но перед а когда я сейчасПочему не ставишь?Ты причёсывает мой текст с помощью AI хотя вроде у тебя стоит эта галочка но ты не делаешь это красивой полностью"
+        let polished = "Например, ты ставишь запятые перед «но», перед «а», когда я сейчас... Почему не ставишь? Ты причёсываешь мой текст с помощью AI, хотя вроде у тебя стоит эта галочка, но ты не делаешь это красиво и полностью."
+        XCTAssertEqual(
+            DictationPunctuationGuard.sanitize(original: raw, candidate: polished),
+            polished
+        )
+    }
+
+    func testPunctuationGuardRejectsAlteredOrAnsweredText() {
+        let raw = "привет как дела"
+        XCTAssertNil(DictationPunctuationGuard.sanitize(original: raw, candidate: "Вот исправленный текст: Привет, как дела?"))
+        XCTAssertNil(DictationPunctuationGuard.sanitize(original: raw, candidate: "У меня всё хорошо, спасибо!"))
+        XCTAssertNil(DictationPunctuationGuard.sanitize(original: raw, candidate: "Привет"))
+        XCTAssertNil(DictationPunctuationGuard.sanitize(original: raw, candidate: "   "))
     }
 }

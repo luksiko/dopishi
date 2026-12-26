@@ -31,6 +31,9 @@ final class UpdateManager: NSObject, ObservableObject, SPUUpdaterDelegate {
     }
 
     private func setupUpdater() {
+        // Avoid starting Sparkle's XPC updater or network checks inside the XCTest host.
+        guard NSClassFromString("XCTestCase") == nil else { return }
+
         // Only start updater in real app runtime with valid feed configuration
         guard Bundle.main.bundleIdentifier == "com.dopishi.app" ||
               Bundle.main.infoDictionary?["SUFeedURL"] != nil else {

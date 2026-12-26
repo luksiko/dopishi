@@ -220,4 +220,77 @@ final class SingleKeyLayoutSwitcherTests: XCTestCase {
             XCTAssertFalse(key.displayName.isEmpty)
         }
     }
+
+    // MARK: - HoldToTalkDetector Tests
+
+    func testHoldToTalkPressAndRelease() {
+        let detector = HoldToTalkDetector()
+        detector.targetKey = .rightOption
+
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0x0040, timestamp: 100.0), .pressed)
+        XCTAssertTrue(detector.isKeyDown)
+        // Repeated down event while already held should be ignored
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0x0040, timestamp: 100.1), .none)
+        // Release should emit .released
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0, timestamp: 101.2), .released)
+        XCTAssertFalse(detector.isKeyDown)
+        // Extra up event should be ignored
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0, timestamp: 101.3), .none)
+    }
+
+    func testHoldToTalkComboWithinGraceCancelsOnceAndSuppressesRelease() {
+        let detector = HoldToTalkDetector()
+        detector.targetKey = .rightOption
+
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0x0040, timestamp: 100.0), .pressed)
+        XCTAssertEqual(detector.notifyOtherEventOccurred(timestamp: 100.1), .comboCancelled)
+        // Second key event during same hold should not cancel again
+        XCTAssertEqual(detector.notifyOtherEventOccurred(timestamp: 100.15), .none)
+        // Releasing after combo must not emit .released
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0, timestamp: 100.2), .none)
+        XCTAssertFalse(detector.isKeyDown)
+    }
+
+    func testHoldToTalkOtherEventAfterGraceDoesNotCancelOrSuppressRelease() {
+        let detector = HoldToTalkDetector()
+        detector.targetKey = .rightOption
+
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0x0040, timestamp: 100.0), .pressed)
+        // Mouse click 1 second into dictation must not cancel or trap release
+        XCTAssertEqual(detector.notifyOtherEventOccurred(timestamp: 101.0), .none)
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0, timestamp: 101.5), .released)
+        XCTAssertFalse(detector.isKeyDown)
+    }
+
+    func testHoldToTalkOtherModifierWithinGraceCancelsHold() {
+        let detector = HoldToTalkDetector()
+        detector.targetKey = .rightOption
+
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0x0040, timestamp: 100.0), .pressed)
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 56, flagsRaw: 0x0040 | 0x0002, timestamp: 100.05), .comboCancelled)
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0x0002, timestamp: 100.1), .none)
+    }
+
+    func testHoldToTalkIgnoresCapsLockAndDisabled() {
+        let detector = HoldToTalkDetector()
+        detector.targetKey = .capsLock
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 57, flagsRaw: 0, timestamp: 100.0), .none)
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 57, flagsRaw: 0x00010000, timestamp: 100.1), .none)
+
+        detector.targetKey = .disabled
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0x0040, timestamp: 100.0), .none)
+    }
+
+    func testHoldToTalkRightOptionReleaseWhileLeftOptionHeld() {
+        let detector = HoldToTalkDetector()
+        detector.targetKey = .rightOption
+
+        // Press Right Option (0x0040)
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0x80040, timestamp: 100.0), .pressed)
+        // Hold Left Option (0x0020) later after grace window
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 58, flagsRaw: 0x80060, timestamp: 101.0), .none)
+        // Release Right Option while Left Option (0x0020) and generic .option (0x80000) remain set
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0x80020, timestamp: 101.5), .released)
+        XCTAssertFalse(detector.isKeyDown)
+    }
 }

@@ -9,6 +9,8 @@ final class UpdateManagerTests: XCTestCase {
         XCTAssertNotNil(manager)
         // Automatically checks for updates should be true by default
         XCTAssertTrue(manager.automaticallyChecksForUpdates)
+        // Sparkle XPC updater must not start inside the XCTest host
+        XCTAssertNil(manager.updaterController)
     }
 
     func testToggleAutomaticallyChecksForUpdates() {

@@ -167,6 +167,28 @@ final class SettingsManager: ObservableObject {
             defaults.set(dictationLanguageMode.rawValue, forKey: Keys.dictationLanguageMode)
         }
     }
+
+    /// Activation format for voice dictation (hold-to-talk or press-to-toggle)
+    @Published var dictationActivationMode: DictationActivationMode {
+        didSet {
+            defaults.set(dictationActivationMode.rawValue, forKey: Keys.dictationActivationMode)
+            NotificationCenter.default.post(name: .dictationKeyChanged, object: nil)
+        }
+    }
+
+    /// When enabled, inserts partial transcript deltas while speaking instead of inserting once at the end.
+    @Published var dictationLiveTyping: Bool {
+        didSet {
+            defaults.set(dictationLiveTyping, forKey: Keys.dictationLiveTyping)
+        }
+    }
+
+    /// When enabled (and a local AI model is loaded), polishes punctuation and capitalization after dictation finishes.
+    @Published var dictationAIPunctuation: Bool {
+        didSet {
+            defaults.set(dictationAIPunctuation, forKey: Keys.dictationAIPunctuation)
+        }
+    }
     
     private var isSyncingLaunchAtLogin = false
 
@@ -841,6 +863,9 @@ final class SettingsManager: ObservableObject {
         static let dictationEnabled = "dictationEnabled"
         static let dictationKey = "dictationKey"
         static let dictationLanguageMode = "dictationLanguageMode"
+        static let dictationActivationMode = "dictationActivationMode"
+        static let dictationLiveTyping = "dictationLiveTyping"
+        static let dictationAIPunctuation = "dictationAIPunctuation"
         static let hotkeyKeyCode = "hotkeyKeyCode"
         static let hotkeyModifiers = "hotkeyModifiers"
         static let launchAtLogin = "launchAtLogin"
@@ -943,6 +968,12 @@ final class SettingsManager: ObservableObject {
 
         let savedDictationLanguageMode = defaults.string(forKey: Keys.dictationLanguageMode)
         self.dictationLanguageMode = savedDictationLanguageMode.flatMap { DictationLanguageMode(rawValue: $0) } ?? .followLayout
+
+        let savedDictationActivationMode = defaults.string(forKey: Keys.dictationActivationMode)
+        self.dictationActivationMode = savedDictationActivationMode.flatMap { DictationActivationMode(rawValue: $0) } ?? .holdToTalk
+
+        self.dictationLiveTyping = defaults.object(forKey: Keys.dictationLiveTyping) as? Bool ?? false
+        self.dictationAIPunctuation = defaults.object(forKey: Keys.dictationAIPunctuation) as? Bool ?? true
         
         // Fallback hotkey settings (Option+S) for regular mode
         let savedKeyCode = defaults.object(forKey: Keys.hotkeyKeyCode) as? Int
