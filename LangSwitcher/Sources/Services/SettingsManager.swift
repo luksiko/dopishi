@@ -182,6 +182,18 @@ final class SettingsManager: ObservableObject {
             defaults.set(dictationAIPunctuation, forKey: Keys.dictationAIPunctuation)
         }
     }
+
+    /// Selected speech recognition backend for dictation (macOS built-in vs local Whisper models).
+    @Published var dictationEngineMode: DictationEngineMode {
+        didSet {
+            defaults.set(dictationEngineMode.rawValue, forKey: Keys.dictationEngineMode)
+            guard dictationEngineMode != oldValue else { return }
+            WhisperDictationEngine.shared.unload()
+            if dictationEngineMode.isWhisper {
+                WhisperDictationEngine.shared.refreshDiscoveredModel(for: dictationEngineMode)
+            }
+        }
+    }
     
     private var isSyncingLaunchAtLogin = false
 
@@ -858,6 +870,7 @@ final class SettingsManager: ObservableObject {
         static let dictationActivationMode = "dictationActivationMode"
         static let dictationLiveTyping = "dictationLiveTyping"
         static let dictationAIPunctuation = "dictationAIPunctuation"
+        static let dictationEngineMode = "dictationEngineMode"
         static let hotkeyKeyCode = "hotkeyKeyCode"
         static let hotkeyModifiers = "hotkeyModifiers"
         static let launchAtLogin = "launchAtLogin"
@@ -963,6 +976,14 @@ final class SettingsManager: ObservableObject {
 
         self.dictationLiveTyping = defaults.object(forKey: Keys.dictationLiveTyping) as? Bool ?? false
         self.dictationAIPunctuation = defaults.object(forKey: Keys.dictationAIPunctuation) as? Bool ?? true
+
+        let savedDictationEngine = defaults.string(forKey: Keys.dictationEngineMode)
+        let resolvedEngine = savedDictationEngine.flatMap { DictationEngineMode(rawValue: $0) }
+        if let resolvedEngine, resolvedEngine.isAvailableOnCurrentOS {
+            self.dictationEngineMode = resolvedEngine
+        } else {
+            self.dictationEngineMode = DictationEngineMode.defaultMode
+        }
         
         // Fallback hotkey settings (Option+S) for regular mode
         let savedKeyCode = defaults.object(forKey: Keys.hotkeyKeyCode) as? Int

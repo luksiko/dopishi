@@ -1414,11 +1414,82 @@ final class AIInferenceEngine: ObservableObject {
 
     // MARK: - Dictation Punctuation Polishing
 
+    /// Builds a prompt and stop sequences for polishing a completed dictation transcript.
+    /// Uses chat-template formatting (with thinking suppressed) for instruct models,
+    /// and a few-shot completion prompt for base models without an embedded chat template.
+    nonisolated static func buildDictationPolishPrompt(
+        text: String,
+        localeID: String,
+        renderedChatTemplate: String?
+    ) -> (prompt: String, stopSequences: [String]) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isRussian = localeID.lowercased().hasPrefix("ru") ||
+            localeID.lowercased().hasPrefix("uk") ||
+            Self.containsCyrillic(trimmed)
+
+        let commonStops = [
+            "<|im_end|>", "<|endoftext|>", "<|im_start|>",
+            "<end_of_turn>", "<start_of_turn>", "<|turn>", "<turn|>",
+            "<eos>", "<|eot_id|>"
+        ]
+
+        if let rendered = renderedChatTemplate {
+            let prompt: String
+            if rendered.contains("<think>") || rendered.contains("<|im_start|>assistant") {
+                prompt = Self.appendingClosedThinkingBlock(to: rendered)
+            } else if rendered.contains("<|turn>model") && !rendered.contains("<thought|>") {
+                let prefix = rendered.hasSuffix("\n") ? "" : "\n"
+                prompt = rendered + prefix + "<|thought>\n<thought|>\n"
+            } else {
+                prompt = rendered
+            }
+            return (prompt, commonStops + ["\n\n"])
+        }
+
+        // Few-shot prompt for base completion models (e.g. Gemma 4 E2B base) that lack a chat template.
+        let fewShotPrompt: String
+        if isRussian {
+            fewShotPrompt = """
+            Редактор голосовой диктовки расставляет запятые, точки, вопросительные и восклицательные знаки, заглавные буквы, разделяет слипшиеся слова и исправляет мелкие оговорки распознавания речи, сохраняя смысл и слова говорящего.
+
+            Исходный текст: привет как дела я хотел сказать что завтра пойдём в офис но сначала нужно проверить почту
+            Готовый текст: Привет, как дела? Я хотел сказать, что завтра пойдём в офис, но сначала нужно проверить почту.
+
+            Исходный текст: например ты ставишь запятые перед но и перед аКогда я говорю почему не ставишь
+            Готовый текст: Например, ты ставишь запятые перед «но» и перед «а». Когда я говорю, почему не ставишь?
+
+            Исходный текст: проблема что после остановки диктовки следующая часть склеивается и в конце не ставится точка
+            Готовый текст: Проблема, что после остановки диктовки следующая часть склеивается и в конце не ставится точка.
+
+            Исходный текст: \(trimmed)
+            Готовый текст:
+            """
+        } else {
+            fewShotPrompt = """
+            A voice dictation editor adds commas, periods, question marks, exclamation marks, and proper capitalization, splits glued words, and fixes minor speech-to-text slips while preserving the speaker's exact meaning and words.
+
+            Raw: hello how are you i wanted to say that we are going to the office tomorrow but first we need to check email
+            Polished: Hello, how are you? I wanted to say that we are going to the office tomorrow, but first we need to check email.
+
+            Raw: for example when i stop speakingWhy is there no period at the end
+            Polished: For example, when I stop speaking, why is there no period at the end?
+
+            Raw: the problem is that after stopping dictation the next part gets glued together and there is no period at the end
+            Polished: The problem is that after stopping dictation the next part gets glued together and there is no period at the end.
+
+            Raw: \(trimmed)
+            Polished:
+            """
+        }
+
+        return (fewShotPrompt, ["\n"] + commonStops)
+    }
+
     /// Uses the loaded local Metal model to restore punctuation and capitalization
     /// on a completed dictation transcript without changing any spoken words.
     func polishDictationText(_ text: String, localeID: String) async -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count >= 12 else { return nil }
+        guard trimmed.count >= 4 else { return nil }
         guard await ensureRunning() else { return nil }
         guard await AILocalEngine.shared.isLoaded else { return nil }
 
@@ -1427,8 +1498,8 @@ final class AIInferenceEngine: ObservableObject {
             Self.containsCyrillic(trimmed)
 
         let systemPrompt = isRussian
-            ? "Ты редактор голосовой диктовки. Оформи текст красиво и грамотно: расставь все запятые (в том числе перед «но», «а», «что», «когда», «хотя», «если»), точки, вопросительные и восклицательные знаки, заглавные буквы, раздели слипшиеся слова и исправь мелкие оговорки распознавания речи (окончания/падежи). Сохрани смысл и формулировки говорящего. НЕ отвечай на вопросы внутри текста. Верни только готовый текст без пояснений и лишних кавычек."
-            : "You are a voice dictation editor. Polish the transcript cleanly: add all commas, periods, question marks, exclamation marks, and proper capitalization, split glued words, and fix minor speech-to-text grammar slips while preserving the speaker's meaning and phrasing. Do NOT answer questions inside the text. Return only the polished text without explanations or surrounding quotes."
+            ? "Ты редактор голосовой диктовки. Оформи текст красиво и грамотно: расставь все запятые (в том числе перед «но», «а», «что», «когда», «хотя», «если»), точки (в том числе точку в конце предложения), вопросительные и восклицательные знаки, заглавные буквы, раздели слипшиеся слова и исправь мелкие оговорки распознавания речи (окончания/падежи). Сохрани смысл и формулировки говорящего. НЕ отвечай на вопросы внутри текста. Верни только готовый текст без пояснений и лишних кавычек."
+            : "You are a voice dictation editor. Polish the transcript cleanly: add all commas, periods (including a trailing period), question marks, exclamation marks, and proper capitalization, split glued words, and fix minor speech-to-text grammar slips while preserving the speaker's meaning and phrasing. Do NOT answer questions inside the text. Return only the polished text without explanations or surrounding quotes."
 
         let messages: [(role: String, content: String)] = [
             (role: "system", content: systemPrompt),
@@ -1436,23 +1507,20 @@ final class AIInferenceEngine: ObservableObject {
         ]
 
         let hasTemplate = await AILocalEngine.shared.hasChatTemplate()
-        let prompt: String
-        if hasTemplate, let rendered = await AILocalEngine.shared.applyChatTemplate(messages: messages, addAssistant: true) {
-            if rendered.contains("<think>") || rendered.contains("<|im_start|>assistant") {
-                prompt = Self.appendingClosedThinkingBlock(to: rendered)
-            } else {
-                prompt = rendered
-            }
+        let renderedTemplate: String?
+        if hasTemplate {
+            renderedTemplate = await AILocalEngine.shared.applyChatTemplate(messages: messages, addAssistant: true)
         } else {
-            prompt = "\(systemPrompt)\n\nInput:\n\(trimmed)\n\nOutput:\n"
+            renderedTemplate = nil
         }
 
+        let (prompt, stopSequences) = Self.buildDictationPolishPrompt(
+            text: trimmed,
+            localeID: localeID,
+            renderedChatTemplate: renderedTemplate
+        )
+
         let maxTokens = min(512, max(64, trimmed.count + 48))
-        let stopSequences = [
-            "<|im_end|>", "<|endoftext|>", "<|im_start|>",
-            "<end_of_turn>", "<start_of_turn>", "<|turn>", "<turn|>",
-            "<eos>", "<|eot_id|>", "\n\n"
-        ]
 
         do {
             let rawOutput = try await AILocalEngine.shared.generateContinuation(
@@ -1464,7 +1532,7 @@ final class AIInferenceEngine: ObservableObject {
                 requireLeadingSpace: false
             )
             let sanitized = DictationPunctuationGuard.sanitize(original: trimmed, candidate: rawOutput)
-            NSLog("[LangSwitcher] Dictation AI punctuation: \(sanitized != nil ? "applied" : "rejected") (in=\(trimmed.count), out=\(rawOutput.count))")
+            NSLog("[LangSwitcher] Dictation AI punctuation: \(sanitized != nil ? "applied" : "rejected") (in=\(trimmed.count), out=\(rawOutput.count), template=\(renderedTemplate != nil))")
             return sanitized
         } catch {
             NSLog("[LangSwitcher] Dictation AI punctuation failed: \(error.localizedDescription)")

@@ -148,6 +148,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
 
+        // Preload local Whisper dictation model in the background only when explicitly selected
+        if settingsManager.dictationEnabled &&
+            settingsManager.dictationEngineMode.isWhisper &&
+            WhisperDictationEngine.shared.hasAvailableModel {
+            Task { @MainActor in
+                await WhisperDictationEngine.shared.ensureLoaded(mode: settingsManager.dictationEngineMode)
+            }
+        }
+
         // Show onboarding on first launch or when accessibility is not granted
         if !settingsManager.hasCompletedOnboarding || !AccessibilityService.hasAccessibilityPermission {
             showOnboarding()

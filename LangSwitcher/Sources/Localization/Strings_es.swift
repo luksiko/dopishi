@@ -219,6 +219,22 @@ enum Strings_es {
         "dictation.permissions.granted":  "Concedido",
         "dictation.permissions.missing":  "No concedido",
         "dictation.permissions.openSettings": "Abrir Ajustes del Sistema",
+        "dictation.whisper.title":        "Motor de voz",
+        "dictation.engine.picker":        "Modelo de voz:",
+        "dictation.engine.appleSpeechAnalyzer": "Apple SpeechAnalyzer (macOS 26+, recomendado)",
+        "dictation.engine.appleSpeechAnalyzer.hint": "Usa el nuevo motor nativo macOS SpeechAnalyzer con consumo mínimo de memoria y selección automática entre tus idiomas.",
+        "dictation.engine.system":        "macOS clásico (SFSpeechRecognizer)",
+        "dictation.engine.whisperBase":   "Whisper Base (~145 MB, rápido)",
+        "dictation.engine.whisperSmall":  "Whisper Small (~460 MB, preciso)",
+        "dictation.engine.whisperLarge":  "Whisper Large v3 (1.5 GB, MacWhisper)",
+        "dictation.engine.system.hint":   "Usa el reconocimiento de voz integrado de macOS con consumo mínimo de memoria.",
+        "dictation.whisper.ready":        "Listo",
+        "dictation.whisper.loading":      "Cargando...",
+        "dictation.whisper.downloading":  "Descargando modelo Whisper...",
+        "dictation.whisper.missing":      "No instalado (respaldo macOS)",
+        "dictation.whisper.download":     "Descargar",
+        "dictation.whisper.delete":       "Eliminar modelos descargados",
+        "dictation.whisper.hint":         "Whisper local detecta idiomas y frases mixtas automáticamente con puntuación nativa.",
 
 
         // ── Hotkey Tab ──────────────────────────────────────────────

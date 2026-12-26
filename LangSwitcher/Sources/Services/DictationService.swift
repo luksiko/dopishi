@@ -194,6 +194,105 @@ enum DictationCandidateSelector {
     }
 }
 
+// MARK: - Dictation Text Formatter
+
+enum DictationTextFormatter {
+    private static let openingDelimiters: Set<Character> = ["(", "[", "{", "«", "“", "‘", "/"]
+    private static let attachingLeadingPunctuation: Set<Character> = [
+        ".", ",", "!", "?", ":", ";", "…", ")", "]", "}", "»", "”", "’"
+    ]
+    private static let sentenceEnders: Set<Character> = [".", "!", "?", "…"]
+    private static let terminalPunctuation: Set<Character> = [
+        ".", "!", "?", "…", ":", ";", ",", "-", "–", "—"
+    ]
+
+    /// Determines whether a leading space should be prepended before inserting `insertion`
+    /// so consecutive dictations or dictating after existing text never glue words together.
+    static func needsLeadingSpace(
+        beforeCaret: String?,
+        insertion: String,
+        fallbackContinuedAfterNonWhitespace: Bool = false
+    ) -> Bool {
+        guard let first = insertion.first else { return false }
+        if first.isWhitespace || attachingLeadingPunctuation.contains(first) {
+            return false
+        }
+        guard let beforeCaret else {
+            return fallbackContinuedAfterNonWhitespace
+        }
+        guard let last = beforeCaret.last else {
+            return false
+        }
+        if last.isWhitespace || openingDelimiters.contains(last) {
+            return false
+        }
+        return true
+    }
+
+    /// Determines whether the insertion starts a new sentence based on text before the caret.
+    static func isStartingNewSentence(
+        beforeCaret: String?,
+        fallbackEndedSentence: Bool = true
+    ) -> Bool {
+        guard let beforeCaret else {
+            return fallbackEndedSentence
+        }
+        var trimmedRight = beforeCaret[...]
+        while let last = trimmedRight.last, last == " " || last == "\t" || last == "\u{00A0}" {
+            trimmedRight = trimmedRight.dropLast()
+        }
+        guard let last = trimmedRight.last else {
+            return true
+        }
+        if last == "\n" || last == "\r" || sentenceEnders.contains(last) {
+            return true
+        }
+        return false
+    }
+
+    /// Deterministic post-processing for a completed dictation transcript.
+    /// Fixes glued ASR sentence boundaries, ensures sentence-start capitalization,
+    /// and guarantees a trailing period on multi-word utterances that lack terminal punctuation.
+    static func finalizeTranscript(_ text: String, isNewSentence: Bool) -> String {
+        var result = text
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !result.isEmpty else { return "" }
+
+        // Split glued sentence boundaries common in SFSpeechRecognizer (e.g. "ставишь?Ты", "привет.Как", "сейчасПочему").
+        result = result.replacingOccurrences(
+            of: "(?<=[\\p{L}\\p{N}])([?!])(?=[\\p{L}])",
+            with: "$1 ",
+            options: .regularExpression
+        )
+        result = result.replacingOccurrences(
+            of: "(?<=[\\p{L}\\p{N}])\\.(?=[А-ЯЁ])",
+            with: ". ",
+            options: .regularExpression
+        )
+        result = result.replacingOccurrences(
+            of: "(?<=[а-яё])(?=[А-ЯЁ])",
+            with: " ",
+            options: .regularExpression
+        )
+
+        if isNewSentence, let first = result.first, first.isLetter && first.isLowercase {
+            result = first.uppercased() + result.dropFirst()
+        }
+
+        let words = result
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+        if words.count >= 2, let last = result.last, !terminalPunctuation.contains(last) {
+            if last.isLetter || last.isNumber || last == "»" || last == "”" || last == "\"" || last == ")" {
+                result.append(".")
+            }
+        }
+
+        return result
+    }
+}
+
 // MARK: - Dictation Delta Helper
 
 enum DictationDelta {
@@ -337,11 +436,24 @@ final class DictationService {
         var isDone: Bool { isFinal || didFail }
     }
 
+    private struct LastCommittedSession {
+        let bundleID: String?
+        let endedWithWhitespace: Bool
+        let endedSentence: Bool
+    }
+
     private var audioEngine: AVAudioEngine?
     private var audioConfigObserver: NSObjectProtocol?
     private var escapeGlobalMonitor: Any?
     private var escapeLocalMonitor: Any?
+    private var continuationInvalidationGlobalMonitor: Any?
+    private var continuationInvalidationLocalMonitor: Any?
+    private var lastCommittedSession: LastCommittedSession?
     private var streams: [RecognitionStream] = []
+    private let whisperAccumulator = WhisperAudioAccumulator()
+    private var isUsingWhisperSession = false
+    private var isUsingSpeechAnalyzerSession = false
+    private var whisperTask: Task<Void, Never>?
 
     private var latestTranscript: String = ""
     private var insertedTranscript: String = ""
@@ -350,6 +462,12 @@ final class DictationService {
     private var isLiveTypingSession = false
     private var isPolishingWithAI = false
     private var didPolishWithAI = false
+    private var didResolveSessionContext = false
+    private var sessionBeforeCaret: String?
+    private var sessionHasResolvedBeforeCaret = false
+    private var sessionFallbackContinuedAfterNonWhitespace = false
+    private var sessionFallbackEndedSentence = true
+    private var sessionLeadingSpace: String = ""
     private var activeLocaleID: String = "en-US"
     private var sessionGeneration: UInt64 = 0
     private var finalizeWorkItem: DispatchWorkItem?
@@ -422,6 +540,11 @@ final class DictationService {
         polishTimeoutWorkItem = nil
         polishTask?.cancel()
         polishTask = nil
+        whisperTask?.cancel()
+        whisperTask = nil
+        whisperAccumulator.reset()
+        isUsingWhisperSession = false
+        isUsingSpeechAnalyzerSession = false
         teardownAudioAndRecognition()
         latestTranscript = ""
         insertedTranscript = ""
@@ -430,6 +553,12 @@ final class DictationService {
         isLiveTypingSession = false
         isPolishingWithAI = false
         didPolishWithAI = false
+        didResolveSessionContext = false
+        sessionBeforeCaret = nil
+        sessionHasResolvedBeforeCaret = false
+        sessionFallbackContinuedAfterNonWhitespace = false
+        sessionFallbackEndedSentence = true
+        sessionLeadingSpace = ""
         pendingAccessibilityService = nil
         state = .idle
         overlayPanel.hide()
@@ -441,7 +570,16 @@ final class DictationService {
         sessionGeneration &+= 1
         let generation = sessionGeneration
         state = .starting
-        requestPermissionsIfNeeded { [weak self] granted in
+        let mode = SettingsManager.shared.dictationEngineMode
+        let useWhisper = mode.isWhisper && WhisperDictationEngine.shared.hasAvailableModel
+        let useSpeechAnalyzer: Bool
+        if !useWhisper, mode == .appleSpeechAnalyzer, #available(macOS 26.0, *), SpeechAnalyzerDictationEngine.isAvailable {
+            useSpeechAnalyzer = true
+        } else {
+            useSpeechAnalyzer = false
+        }
+        let needsSpeechPermission = !useWhisper && !useSpeechAnalyzer
+        requestPermissionsIfNeeded(requireSpeechRecognition: needsSpeechPermission) { [weak self] granted in
             guard let self, self.sessionGeneration == generation else { return }
             guard granted else {
                 NSLog("[LangSwitcher] Dictation: microphone or speech recognition permission denied")
@@ -456,38 +594,47 @@ final class DictationService {
     private func beginListening(accessibilityService: AccessibilityService, generation: UInt64) {
         guard state == .starting, self.sessionGeneration == generation else { return }
 
-        let enabledLangCodes = SettingsManager.shared.enabledLayouts.map(\.languageCode)
-        let candidateLocales = DictationCandidateSelector.resolvedLocaleIdentifiers(from: enabledLangCodes)
-
         teardownAudioAndRecognition()
+        whisperAccumulator.reset()
 
-        var createdStreams: [RecognitionStream] = []
-        for localeID in candidateLocales {
-            guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: localeID)),
-                  recognizer.isAvailable else {
-                NSLog("[LangSwitcher] Dictation: SFSpeechRecognizer unavailable for '\(localeID)'")
-                continue
-            }
-            let request = SFSpeechAudioBufferRecognitionRequest()
-            request.shouldReportPartialResults = true
-            if #available(macOS 13.0, *) {
-                request.addsPunctuation = true
-            }
-            if recognizer.supportsOnDeviceRecognition {
-                request.requiresOnDeviceRecognition = true
-            }
-            createdStreams.append(RecognitionStream(localeID: localeID, recognizer: recognizer, request: request))
+        let mode = SettingsManager.shared.dictationEngineMode
+        let useWhisper = mode.isWhisper && WhisperDictationEngine.shared.hasAvailableModel
+        let useSpeechAnalyzer: Bool
+        if !useWhisper, mode == .appleSpeechAnalyzer, #available(macOS 26.0, *), SpeechAnalyzerDictationEngine.isAvailable {
+            useSpeechAnalyzer = true
+        } else {
+            useSpeechAnalyzer = false
         }
+        let recordsPCMBuffer = useWhisper || useSpeechAnalyzer
+        var createdStreams: [RecognitionStream] = []
 
-        guard !createdStreams.isEmpty else {
-            NSLog("[LangSwitcher] Dictation: no available SFSpeechRecognizer for locales \(candidateLocales)")
-            teardownAudioAndRecognition()
-            state = .idle
-            overlayPanel.showTemporaryMessage(LocalizationManager.shared.t("dictation.unavailable"))
-            return
+        if !recordsPCMBuffer {
+            // Fallback when no local Whisper model is available: single non-conflicting SFSpeechRecognizer stream
+            // so macOS speechd does not throttle parallel on-device recognition tasks.
+            let currentLayoutLang = KeyboardLayoutDetector.getCurrentLayout()?.languageCode
+            let fallbackLocale = DictationCandidateSelector.localeIdentifier(forLayoutLanguageCode: currentLayoutLang)
+            if let recognizer = SFSpeechRecognizer(locale: Locale(identifier: fallbackLocale)),
+               recognizer.isAvailable {
+                let request = SFSpeechAudioBufferRecognitionRequest()
+                request.shouldReportPartialResults = true
+                if #available(macOS 13.0, *) {
+                    request.addsPunctuation = true
+                }
+                if recognizer.supportsOnDeviceRecognition {
+                    request.requiresOnDeviceRecognition = true
+                }
+                createdStreams.append(RecognitionStream(localeID: fallbackLocale, recognizer: recognizer, request: request))
+            } else {
+                NSLog("[LangSwitcher] Dictation: no available SFSpeechRecognizer for fallback locale '\(fallbackLocale)'")
+                teardownAudioAndRecognition()
+                state = .idle
+                overlayPanel.showTemporaryMessage(LocalizationManager.shared.t("dictation.unavailable"))
+                return
+            }
         }
 
         let requestsToFeed = createdStreams.map(\.request)
+        let accumulator = self.whisperAccumulator
         let engine = AVAudioEngine()
         self.audioEngine = engine
         var formatValid = false
@@ -503,8 +650,12 @@ final class DictationService {
             // Pass format: nil so AVAudioEngine matches the active hardware input format after sleep/device switches.
             var lastMeterDispatch: CFAbsoluteTime = 0
             inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
-                for req in requestsToFeed {
-                    req.append(buffer)
+                if recordsPCMBuffer {
+                    accumulator.append(buffer: buffer)
+                } else {
+                    for req in requestsToFeed {
+                        req.append(buffer)
+                    }
                 }
                 let now = CFAbsoluteTimeGetCurrent()
                 if now - lastMeterDispatch >= 0.025 {
@@ -575,20 +726,46 @@ final class DictationService {
 
         installEscapeMonitors()
 
+        let currentBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        if let last = lastCommittedSession, last.bundleID == currentBundleID {
+            sessionFallbackContinuedAfterNonWhitespace = !last.endedWithWhitespace
+            sessionFallbackEndedSentence = last.endedSentence
+        } else {
+            sessionFallbackContinuedAfterNonWhitespace = false
+            sessionFallbackEndedSentence = true
+        }
+        clearLastCommittedSession()
+
         self.streams = createdStreams
+        self.isUsingWhisperSession = useWhisper
+        self.isUsingSpeechAnalyzerSession = useSpeechAnalyzer
         self.latestTranscript = ""
         self.insertedTranscript = ""
-        let primaryLocale = createdStreams[0].localeID
+        let primaryLocale = recordsPCMBuffer ? "auto" : (createdStreams.first?.localeID ?? "en-US")
         self.isApplyingDelta = false
         self.didReceiveFinalResult = false
-        self.isLiveTypingSession = SettingsManager.shared.dictationLiveTyping
+        self.isLiveTypingSession = recordsPCMBuffer ? false : SettingsManager.shared.dictationLiveTyping
         self.isPolishingWithAI = false
         self.didPolishWithAI = false
+        self.didResolveSessionContext = false
+        self.sessionBeforeCaret = nil
+        self.sessionHasResolvedBeforeCaret = false
+        self.sessionLeadingSpace = ""
         self.activeLocaleID = primaryLocale
         self.pendingAccessibilityService = accessibilityService
-        self.state = .listening(localeID: createdStreams.map(\.localeID).joined(separator: "+"))
+        let stateLabel = useWhisper ? "whisper-auto" : (useSpeechAnalyzer ? "speech-analyzer" : createdStreams.map(\.localeID).joined(separator: "+"))
+        self.state = .listening(localeID: stateLabel)
 
-        NSLog("[LangSwitcher] Dictation: listening in parallel locales \(createdStreams.map(\.localeID))")
+        if useWhisper {
+            NSLog("[LangSwitcher] Dictation: recording for local Whisper (%@)", WhisperDictationEngine.shared.activeModelName ?? "auto")
+            Task { @MainActor in
+                _ = await WhisperDictationEngine.shared.ensureLoaded()
+            }
+        } else if useSpeechAnalyzer {
+            NSLog("[LangSwitcher] Dictation: recording for macOS SpeechAnalyzer")
+        } else {
+            NSLog("[LangSwitcher] Dictation: listening via SFSpeechRecognizer fallback \(createdStreams.map(\.localeID))")
+        }
         overlayPanel.showListening()
         NSSound(named: "Tink")?.play()
 
@@ -694,6 +871,46 @@ final class DictationService {
                 NSLog("[LangSwitcher] Dictation: removeTap in stopAndInsert threw ObjC exception: \(stopError?.localizedDescription ?? "unknown")")
             }
         }
+        if isUsingWhisperSession || isUsingSpeechAnalyzerSession {
+            NSSound(named: "Pop")?.play()
+            let samples = whisperAccumulator.snapshotSamples()
+            whisperAccumulator.reset()
+            let useWhisper = isUsingWhisperSession
+            let enabledLangCodes = SettingsManager.shared.enabledLayouts.map(\.languageCode)
+            let localeIDs = DictationCandidateSelector.resolvedLocaleIdentifiers(from: enabledLangCodes)
+            let generation = sessionGeneration
+            whisperTask?.cancel()
+            whisperTask = Task { @MainActor [weak self] in
+                let text: String?
+                var detectedLocale: String?
+                if useWhisper {
+                    text = await WhisperDictationEngine.shared.transcribe(samples: samples)
+                } else if #available(macOS 26.0, *) {
+                    if let result = await SpeechAnalyzerDictationEngine.transcribe(samples16k: samples, localeIdentifiers: localeIDs) {
+                        text = result.transcript
+                        detectedLocale = result.localeID
+                    } else {
+                        text = nil
+                    }
+                } else {
+                    text = nil
+                }
+                guard let self, self.sessionGeneration == generation, !Task.isCancelled else { return }
+                self.whisperTask = nil
+                if let detectedLocale {
+                    self.activeLocaleID = detectedLocale
+                }
+                self.latestTranscript = text ?? ""
+                self.didReceiveFinalResult = true
+                if self.latestTranscript.isEmpty {
+                    self.commitFinalTranscript()
+                } else {
+                    self.flushPendingTranscript()
+                }
+            }
+            return
+        }
+
         for stream in streams {
             stream.request.endAudio()
         }
@@ -722,6 +939,29 @@ final class DictationService {
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: workItem)
     }
 
+    private func resolveSessionCaretContextIfNeeded(service: AccessibilityService) {
+        guard !didResolveSessionContext else { return }
+        didResolveSessionContext = true
+        if let ctx = service.captureCaretContext() {
+            // If AX could not read text before a non-zero caret, or returned an empty fallback
+            // right after an uninterrupted dictation commit in the same app (common in Electron/WebViews),
+            // treat beforeCaret as unavailable so our session continuity fallback applies.
+            let axEmptyRightAfterCommit = ctx.textBeforeCaret.isEmpty &&
+                ctx.fullTextLength == 0 &&
+                sessionFallbackContinuedAfterNonWhitespace
+            if (ctx.textBeforeCaret.isEmpty && ctx.caretLocation > 0) || axEmptyRightAfterCommit {
+                sessionBeforeCaret = nil
+                sessionHasResolvedBeforeCaret = false
+            } else {
+                sessionBeforeCaret = ctx.textBeforeCaret
+                sessionHasResolvedBeforeCaret = true
+            }
+        } else {
+            sessionBeforeCaret = nil
+            sessionHasResolvedBeforeCaret = false
+        }
+    }
+
     private func flushPendingTranscript() {
         guard !isApplyingDelta, !isPolishingWithAI else { return }
         guard let service = pendingAccessibilityService else {
@@ -730,6 +970,8 @@ final class DictationService {
             }
             return
         }
+
+        resolveSessionCaretContextIfNeeded(service: service)
 
         if Self.shouldAttemptAIPunctuation(
             isFinalizing: state == .finalizing,
@@ -764,9 +1006,10 @@ final class DictationService {
             }
             polishTask = task
 
+            let polishTimeout = max(6.0, min(12.0, Double(rawText.count) * 0.03 + 5.0))
             let timeoutItem = DispatchWorkItem { [weak self] in
                 guard let self, self.sessionGeneration == generation, self.isPolishingWithAI else { return }
-                NSLog("[LangSwitcher] Dictation AI punctuation timed out; falling back to raw transcript")
+                NSLog("[LangSwitcher] Dictation AI punctuation timed out; falling back to deterministic formatter")
                 self.polishTask?.cancel()
                 self.polishTask = nil
                 self.polishTimeoutWorkItem = nil
@@ -774,17 +1017,40 @@ final class DictationService {
                 self.flushPendingTranscript()
             }
             polishTimeoutWorkItem = timeoutItem
-            DispatchQueue.main.asyncAfter(deadline: .now() + 6.0, execute: timeoutItem)
+            DispatchQueue.main.asyncAfter(deadline: .now() + polishTimeout, execute: timeoutItem)
             return
         }
 
-        let target = latestTranscript
+        let resolvedBeforeCaret = sessionHasResolvedBeforeCaret ? sessionBeforeCaret : nil
+        let isNewSentence = DictationTextFormatter.isStartingNewSentence(
+            beforeCaret: resolvedBeforeCaret,
+            fallbackEndedSentence: sessionFallbackEndedSentence
+        )
+
+        var target = latestTranscript
+        if state == .finalizing && didReceiveFinalResult && !target.isEmpty {
+            target = DictationTextFormatter.finalizeTranscript(target, isNewSentence: isNewSentence)
+        } else {
+            target = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        if insertedTranscript.isEmpty && !target.isEmpty {
+            let needsSpace = DictationTextFormatter.needsLeadingSpace(
+                beforeCaret: resolvedBeforeCaret,
+                insertion: target,
+                fallbackContinuedAfterNonWhitespace: sessionFallbackContinuedAfterNonWhitespace
+            )
+            sessionLeadingSpace = needsSpace ? " " : ""
+        }
+
+        let effectiveTarget = target.isEmpty ? "" : (sessionLeadingSpace + target)
+
         let diff: (backspaceCount: Int, insertion: String)
         if !isLiveTypingSession && insertedTranscript.isEmpty {
-            diff = target.isEmpty ? (0, "") : (0, target)
+            diff = effectiveTarget.isEmpty ? (0, "") : (0, effectiveTarget)
         } else {
             let beforeCaret = service.captureCaretContext()?.textBeforeCaret
-            diff = DictationDelta.diff(from: insertedTranscript, to: target, verifiedBeforeCaret: beforeCaret)
+            diff = DictationDelta.diff(from: insertedTranscript, to: effectiveTarget, verifiedBeforeCaret: beforeCaret)
         }
         if diff.backspaceCount == 0 && diff.insertion.isEmpty {
             if state == .finalizing && didReceiveFinalResult {
@@ -794,11 +1060,11 @@ final class DictationService {
         }
 
         isApplyingDelta = true
-        if diff.backspaceCount == 0 && !target.hasPrefix(insertedTranscript) {
+        if diff.backspaceCount == 0 && !effectiveTarget.hasPrefix(insertedTranscript) {
             // Appended only the new suffix without rewriting case of the earlier prefix
             insertedTranscript += diff.insertion
         } else {
-            insertedTranscript = target
+            insertedTranscript = effectiveTarget
         }
         let generation = sessionGeneration
         service.applyDictationDelta(backspaceCount: diff.backspaceCount, insertion: diff.insertion) { [weak self] in
@@ -816,8 +1082,26 @@ final class DictationService {
         polishTimeoutWorkItem = nil
         polishTask?.cancel()
         polishTask = nil
+        whisperTask?.cancel()
+        whisperTask = nil
+        whisperAccumulator.reset()
+        isUsingWhisperSession = false
+        isUsingSpeechAnalyzerSession = false
 
-        NSLog("[LangSwitcher] Dictation: finished (len=\(insertedTranscript.count))")
+        let committedText = insertedTranscript
+        if !committedText.isEmpty {
+            let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            let endedWithWhitespace = committedText.last?.isWhitespace == true
+            let trimmedEnd = committedText.trimmingCharacters(in: .whitespaces)
+            let endedSentence = trimmedEnd.last.map { [".", "!", "?", "…"].contains($0) } ?? true
+            armLastCommittedSession(LastCommittedSession(
+                bundleID: bundleID,
+                endedWithWhitespace: endedWithWhitespace,
+                endedSentence: endedSentence
+            ))
+        }
+
+        NSLog("[LangSwitcher] Dictation: finished (len=\(committedText.count))")
         teardownAudioAndRecognition()
         latestTranscript = ""
         insertedTranscript = ""
@@ -826,9 +1110,51 @@ final class DictationService {
         isLiveTypingSession = false
         isPolishingWithAI = false
         didPolishWithAI = false
+        didResolveSessionContext = false
+        sessionBeforeCaret = nil
+        sessionHasResolvedBeforeCaret = false
+        sessionFallbackContinuedAfterNonWhitespace = false
+        sessionFallbackEndedSentence = true
+        sessionLeadingSpace = ""
         pendingAccessibilityService = nil
         state = .idle
         overlayPanel.hide()
+    }
+
+    private func armLastCommittedSession(_ session: LastCommittedSession) {
+        clearLastCommittedSession()
+        lastCommittedSession = session
+
+        let mask: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown]
+        let isSynthetic: (NSEvent) -> Bool = { event in
+            event.cgEvent?.getIntegerValueField(.eventSourceUserData) == AutoCorrectionService.syntheticEventMarker
+        }
+        continuationInvalidationGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
+            guard !isSynthetic(event) else { return }
+            Task { @MainActor [weak self] in
+                self?.clearLastCommittedSession()
+            }
+        }
+        continuationInvalidationLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            if !isSynthetic(event) {
+                Task { @MainActor [weak self] in
+                    self?.clearLastCommittedSession()
+                }
+            }
+            return event
+        }
+    }
+
+    private func clearLastCommittedSession() {
+        lastCommittedSession = nil
+        if let monitor = continuationInvalidationGlobalMonitor {
+            NSEvent.removeMonitor(monitor)
+            continuationInvalidationGlobalMonitor = nil
+        }
+        if let monitor = continuationInvalidationLocalMonitor {
+            NSEvent.removeMonitor(monitor)
+            continuationInvalidationLocalMonitor = nil
+        }
     }
 
     private func installEscapeMonitors() {
@@ -897,12 +1223,31 @@ final class DictationService {
 
     // MARK: - Permissions
 
-    private func requestPermissionsIfNeeded(completion: @escaping @MainActor (Bool) -> Void) {
+    private func requestPermissionsIfNeeded(
+        requireSpeechRecognition: Bool = true,
+        completion: @escaping @MainActor (Bool) -> Void
+    ) {
         let micStatus = AVCaptureDevice.authorizationStatus(for: .audio)
-        let speechStatus = SFSpeechRecognizer.authorizationStatus()
+        if micStatus == .denied || micStatus == .restricted {
+            completion(false)
+            return
+        }
 
-        if micStatus == .denied || micStatus == .restricted ||
-            speechStatus == .denied || speechStatus == .restricted {
+        if !requireSpeechRecognition {
+            if micStatus == .authorized {
+                completion(true)
+            } else {
+                AVCaptureDevice.requestAccess(for: .audio) { granted in
+                    Task { @MainActor in
+                        completion(granted)
+                    }
+                }
+            }
+            return
+        }
+
+        let speechStatus = SFSpeechRecognizer.authorizationStatus()
+        if speechStatus == .denied || speechStatus == .restricted {
             completion(false)
             return
         }

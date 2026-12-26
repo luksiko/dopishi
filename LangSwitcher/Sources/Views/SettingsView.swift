@@ -325,6 +325,7 @@ struct SettingsView: View {
 struct DictationSettingsTab: View {
     @EnvironmentObject var settingsManager: SettingsManager
     @EnvironmentObject var l10n: LocalizationManager
+    @ObservedObject private var whisperEngine = WhisperDictationEngine.shared
     var openShortcuts: (ShortcutSection) -> Void = { _ in }
 
     @State private var micAuthorized = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
@@ -386,6 +387,82 @@ struct DictationSettingsTab: View {
                     settingsManager.dictationKey != .capsLock
                         ? "dictation.hint.holdToTalk"
                         : "dictation.hint.toggle"
+                ))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section(l10n.t("dictation.whisper.title")) {
+                Picker(l10n.t("dictation.engine.picker"), selection: $settingsManager.dictationEngineMode) {
+                    ForEach(DictationEngineMode.allCases.filter(\.isAvailableOnCurrentOS)) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .disabled(!settingsManager.dictationEnabled)
+
+                if settingsManager.dictationEngineMode.isWhisper {
+                    switch whisperEngine.state {
+                    case .ready(let modelName):
+                        HStack {
+                            Text(modelName)
+                            Spacer()
+                            Text(l10n.t("dictation.whisper.ready"))
+                                .foregroundStyle(.green)
+                        }
+                    case .loading(let modelName):
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(modelName)
+                            Spacer()
+                            Text(l10n.t("dictation.whisper.loading"))
+                                .foregroundStyle(.secondary)
+                        }
+                    case .downloading(let progress):
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(l10n.t("dictation.whisper.downloading"))
+                                Spacer()
+                                Text("\(Int(progress * 100))%")
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                            ProgressView(value: progress)
+                        }
+                    case .notReady:
+                        HStack {
+                            Text(l10n.t("dictation.whisper.missing"))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button(l10n.t("dictation.whisper.download")) {
+                                whisperEngine.downloadModel(for: settingsManager.dictationEngineMode)
+                            }
+                            .disabled(!settingsManager.dictationEnabled)
+                        }
+                    case .error(let message):
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(message)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                            Button(l10n.t("dictation.whisper.download")) {
+                                whisperEngine.downloadModel(for: settingsManager.dictationEngineMode)
+                            }
+                            .disabled(!settingsManager.dictationEnabled)
+                        }
+                    }
+
+                    if whisperEngine.hasDownloadedModels && !whisperEngine.state.isBusy {
+                        Button(l10n.t("dictation.whisper.delete"), role: .destructive) {
+                            whisperEngine.deleteDownloadedModels()
+                        }
+                    }
+                }
+
+                Text(l10n.t(
+                    settingsManager.dictationEngineMode == .appleSpeechAnalyzer
+                        ? "dictation.engine.appleSpeechAnalyzer.hint"
+                        : (settingsManager.dictationEngineMode == .system
+                            ? "dictation.engine.system.hint"
+                            : "dictation.whisper.hint")
                 ))
                     .font(.caption)
                     .foregroundStyle(.secondary)

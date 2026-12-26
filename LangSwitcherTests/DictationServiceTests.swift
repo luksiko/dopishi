@@ -310,4 +310,200 @@ final class DictationServiceTests: XCTestCase {
         XCTAssertNil(DictationPunctuationGuard.sanitize(original: raw, candidate: "Привет"))
         XCTAssertNil(DictationPunctuationGuard.sanitize(original: raw, candidate: "   "))
     }
+
+    func testWhisperTranscriptCleanerStripsArtifacts() {
+        XCTAssertEqual(WhisperTranscriptCleaner.clean("[BLANK_AUDIO]"), "")
+        XCTAssertEqual(WhisperTranscriptCleaner.clean("  (music) Привет, hello world! [applause]  "), "Привет, hello world!")
+        XCTAssertEqual(WhisperTranscriptCleaner.clean("<|ru|>Как дела?<|endoftext|>"), "Как дела?")
+    }
+
+    func testWhisperAudioAccumulatorResamplesTo16kHzMono() {
+        let accumulator = WhisperAudioAccumulator()
+        let format48k = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
+        let buf = AVAudioPCMBuffer(pcmFormat: format48k, frameCapacity: 4_800)!
+        buf.frameLength = 4_800
+        for ch in 0..<2 {
+            for i in 0..<4_800 {
+                buf.floatChannelData![ch][i] = 0.25 * sin(Float(i) * 0.05)
+            }
+        }
+        accumulator.append(buffer: buf)
+        let samples = accumulator.snapshotSamples()
+        // 4800 frames @ 48 kHz == 0.1s == 1600 frames @ 16 kHz (minus ~240 frames AVAudioConverter filter delay on first chunk)
+        XCTAssertGreaterThan(samples.count, 1_300)
+        XCTAssertLessThan(samples.count, 1_700)
+
+        accumulator.reset()
+        XCTAssertEqual(accumulator.sampleCount, 0)
+    }
+
+    func testWhisperEngineDiscoversBestValidModelFolder() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("whisper-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let smallDir = tmp.appendingPathComponent("openai_whisper-small")
+        let largeDir = tmp.appendingPathComponent("openai_whisper-large-v3-v20240930")
+        let brokenDir = tmp.appendingPathComponent("openai_whisper-large-v3-turbo")
+
+        for dir in [smallDir, largeDir] {
+            for part in ["MelSpectrogram.mlmodelc", "AudioEncoder.mlmodelc", "TextDecoder.mlmodelc"] {
+                try FileManager.default.createDirectory(at: dir.appendingPathComponent(part), withIntermediateDirectories: true)
+            }
+        }
+        // Broken folder missing TextDecoder should be ignored even though it has highest priority name
+        try FileManager.default.createDirectory(at: brokenDir.appendingPathComponent("MelSpectrogram.mlmodelc"), withIntermediateDirectories: true)
+
+        let engine = WhisperDictationEngine(searchDirectories: [tmp])
+        XCTAssertNotNil(engine.refreshDiscoveredModel(for: .whisperSmall))
+        XCTAssertEqual(engine.activeModelFolder?.lastPathComponent, "openai_whisper-small")
+        XCTAssertEqual(engine.activeModelName, "Whisper small")
+        XCTAssertNil(engine.refreshDiscoveredModel(for: .system))
+        XCTAssertNotNil(engine.refreshDiscoveredModel(for: .whisperLarge))
+        XCTAssertEqual(engine.activeModelFolder?.lastPathComponent, "openai_whisper-large-v3-v20240930")
+
+        // Verify nested HuggingFace download layout (`models/argmaxinc/whisperkit-coreml/<variant>`)
+        let nestedBase = tmp.appendingPathComponent("models/argmaxinc/whisperkit-coreml/openai_whisper-base")
+        for part in ["MelSpectrogram.mlmodelc", "AudioEncoder.mlmodelc", "TextDecoder.mlmodelc"] {
+            try FileManager.default.createDirectory(at: nestedBase.appendingPathComponent(part), withIntermediateDirectories: true)
+        }
+        XCTAssertNotNil(engine.refreshDiscoveredModel(for: .whisperBase))
+        XCTAssertEqual(engine.activeModelFolder?.lastPathComponent, "openai_whisper-base")
+
+        engine.unload()
+        XCTAssertEqual(engine.state, .notReady)
+        XCTAssertNil(engine.activeModelFolder)
+        XCTAssertNil(engine.activeModelName)
+    }
+
+    func testDictationEngineModeCodableAndDisplayNames() throws {
+        for mode in DictationEngineMode.allCases {
+            let data = try JSONEncoder().encode(mode)
+            let decoded = try JSONDecoder().decode(DictationEngineMode.self, from: data)
+            XCTAssertEqual(decoded, mode)
+            XCTAssertFalse(mode.displayName.isEmpty)
+        }
+        XCTAssertFalse(DictationEngineMode.system.isWhisper)
+        XCTAssertNil(DictationEngineMode.system.whisperVariant)
+        XCTAssertEqual(DictationEngineMode.whisperBase.whisperVariant, "openai_whisper-base")
+        XCTAssertEqual(DictationEngineMode.whisperSmall.whisperVariant, "openai_whisper-small")
+    }
+
+    func testTextFormatterNeedsLeadingSpace() {
+        // Continuing right after previous sentence or word -> needs space
+        XCTAssertTrue(DictationTextFormatter.needsLeadingSpace(beforeCaret: "Привет.", insertion: "Как дела?"))
+        XCTAssertTrue(DictationTextFormatter.needsLeadingSpace(beforeCaret: "Привет", insertion: "как дела"))
+        XCTAssertTrue(DictationTextFormatter.needsLeadingSpace(beforeCaret: "Хорошо,", insertion: "давай."))
+
+        // Already separated or at start of field/line/bracket -> no space
+        XCTAssertFalse(DictationTextFormatter.needsLeadingSpace(beforeCaret: "", insertion: "Привет."))
+        XCTAssertFalse(DictationTextFormatter.needsLeadingSpace(beforeCaret: "Привет. ", insertion: "Как дела?"))
+        XCTAssertFalse(DictationTextFormatter.needsLeadingSpace(beforeCaret: "Привет.\n", insertion: "Как дела?"))
+        XCTAssertFalse(DictationTextFormatter.needsLeadingSpace(beforeCaret: "(", insertion: "тест"))
+        XCTAssertFalse(DictationTextFormatter.needsLeadingSpace(beforeCaret: "«", insertion: "цитата"))
+
+        // Leading punctuation or whitespace in insertion -> no extra space
+        XCTAssertFalse(DictationTextFormatter.needsLeadingSpace(beforeCaret: "Привет", insertion: ", мир"))
+        XCTAssertFalse(DictationTextFormatter.needsLeadingSpace(beforeCaret: "Привет", insertion: " мир"))
+        XCTAssertFalse(DictationTextFormatter.needsLeadingSpace(beforeCaret: "Привет", insertion: ""))
+
+        // AX unavailable (nil) -> relies on uninterrupted session continuity fallback
+        XCTAssertTrue(DictationTextFormatter.needsLeadingSpace(
+            beforeCaret: nil,
+            insertion: "Следующее предложение.",
+            fallbackContinuedAfterNonWhitespace: true
+        ))
+        XCTAssertFalse(DictationTextFormatter.needsLeadingSpace(
+            beforeCaret: nil,
+            insertion: "Новое сообщение.",
+            fallbackContinuedAfterNonWhitespace: false
+        ))
+    }
+
+    func testTextFormatterIsStartingNewSentence() {
+        XCTAssertTrue(DictationTextFormatter.isStartingNewSentence(beforeCaret: ""))
+        XCTAssertTrue(DictationTextFormatter.isStartingNewSentence(beforeCaret: "Привет."))
+        XCTAssertTrue(DictationTextFormatter.isStartingNewSentence(beforeCaret: "Привет!   "))
+        XCTAssertTrue(DictationTextFormatter.isStartingNewSentence(beforeCaret: "Как дела?\t"))
+        XCTAssertTrue(DictationTextFormatter.isStartingNewSentence(beforeCaret: "Первая строка\n"))
+        XCTAssertFalse(DictationTextFormatter.isStartingNewSentence(beforeCaret: "Привет, "))
+        XCTAssertFalse(DictationTextFormatter.isStartingNewSentence(beforeCaret: "Привет"))
+        XCTAssertTrue(DictationTextFormatter.isStartingNewSentence(beforeCaret: nil, fallbackEndedSentence: true))
+        XCTAssertFalse(DictationTextFormatter.isStartingNewSentence(beforeCaret: nil, fallbackEndedSentence: false))
+    }
+
+    func testTextFormatterFinalizeTranscriptAddsPeriodAndFixesGluedBoundaries() {
+        XCTAssertEqual(
+            DictationTextFormatter.finalizeTranscript("привет как дела", isNewSentence: true),
+            "Привет как дела."
+        )
+        XCTAssertEqual(
+            DictationTextFormatter.finalizeTranscript("Привет, как дела?", isNewSentence: true),
+            "Привет, как дела?"
+        )
+        XCTAssertEqual(
+            DictationTextFormatter.finalizeTranscript("отлично работает!", isNewSentence: true),
+            "Отлично работает!"
+        )
+        XCTAssertEqual(
+            DictationTextFormatter.finalizeTranscript("продолжение фразы", isNewSentence: false),
+            "продолжение фразы."
+        )
+        // Single word is not forced to have a trailing period
+        XCTAssertEqual(
+            DictationTextFormatter.finalizeTranscript("погода", isNewSentence: true),
+            "Погода"
+        )
+        // Glued ASR boundaries are separated cleanly without breaking camelCase or URLs
+        XCTAssertEqual(
+            DictationTextFormatter.finalizeTranscript("почему не ставишь?Ты проверял.Да", isNewSentence: true),
+            "Почему не ставишь? Ты проверял. Да."
+        )
+        XCTAssertEqual(
+            DictationTextFormatter.finalizeTranscript("сейчасПочему это происходит", isNewSentence: true),
+            "Сейчас Почему это происходит."
+        )
+        XCTAssertEqual(
+            DictationTextFormatter.finalizeTranscript("open myVar on example.com", isNewSentence: true),
+            "Open myVar on example.com."
+        )
+    }
+
+    func testBuildDictationPolishPromptHandlesBaseAndInstructModels() {
+        // Base model (no chat template) -> few-shot prompt with newline stop
+        let ruBase = AIInferenceEngine.buildDictationPolishPrompt(
+            text: "привет как дела",
+            localeID: "ru-RU",
+            renderedChatTemplate: nil
+        )
+        XCTAssertTrue(ruBase.prompt.contains("Исходный текст: привет как дела"))
+        XCTAssertTrue(ruBase.prompt.hasSuffix("Готовый текст:"))
+        XCTAssertTrue(ruBase.stopSequences.contains("\n"))
+
+        let enBase = AIInferenceEngine.buildDictationPolishPrompt(
+            text: "hello world",
+            localeID: "en-US",
+            renderedChatTemplate: nil
+        )
+        XCTAssertTrue(enBase.prompt.contains("Raw: hello world"))
+        XCTAssertTrue(enBase.prompt.hasSuffix("Polished:"))
+        XCTAssertTrue(enBase.stopSequences.contains("\n"))
+
+        // Gemma 4 instruct template -> suppresses thinking block
+        let gemmaIT = AIInferenceEngine.buildDictationPolishPrompt(
+            text: "привет как дела",
+            localeID: "ru-RU",
+            renderedChatTemplate: "<|turn>user\nпривет<turn|>\n<|turn>model\n"
+        )
+        XCTAssertTrue(gemmaIT.prompt.hasSuffix("<|thought>\n<thought|>\n"))
+        XCTAssertFalse(gemmaIT.stopSequences.contains("\n"))
+        XCTAssertTrue(gemmaIT.stopSequences.contains("\n\n"))
+
+        // Qwen-style instruct template -> closes <think> block
+        let qwenIT = AIInferenceEngine.buildDictationPolishPrompt(
+            text: "привет как дела",
+            localeID: "ru-RU",
+            renderedChatTemplate: "<|im_start|>assistant\n"
+        )
+        XCTAssertTrue(qwenIT.prompt.contains("</think>"))
+    }
 }
