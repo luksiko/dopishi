@@ -32,37 +32,42 @@ struct ConversionLogView: View {
             // ── Unified Productivity & Activity Summary ─────────────
             TimeSavedBanner()
 
-            HStack(spacing: 10) {
-                statCard(
-                    title: l10n.t("ai.stats.savedChars"),
-                    value: settingsManager.savedCharactersCount.formatted(),
-                    icon: "character.cursor.ibeam",
-                    color: .blue
-                )
-                statCard(
-                    title: l10n.t("ai.stats.savedClicks"),
-                    value: settingsManager.savedClicksCount.formatted(),
-                    icon: "hand.tap",
-                    color: .teal
-                )
-                statCard(
-                    title: l10n.t("stats.conversions"),
-                    value: "\(settingsManager.conversionCount)",
-                    icon: "arrow.triangle.2.circlepath",
-                    color: .indigo
-                )
-                statCard(
-                    title: l10n.t("stats.recoveries"),
-                    value: "\(settingsManager.recoveryCount)",
-                    icon: "arrow.uturn.backward.circle",
-                    color: .purple
-                )
-                statCard(
-                    title: l10n.t("stats.aiGenerated"),
-                    value: "\(completionStats.totalCompletions)",
-                    icon: "sparkles",
-                    color: .green
-                )
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    statCard(
+                        title: l10n.t("ai.stats.savedChars"),
+                        value: settingsManager.savedCharactersCount.formatted(),
+                        icon: "character.cursor.ibeam",
+                        color: .blue
+                    )
+                    statCard(
+                        title: l10n.t("ai.stats.savedClicks"),
+                        value: settingsManager.savedClicksCount.formatted(),
+                        icon: "hand.tap",
+                        color: .teal
+                    )
+                }
+
+                HStack(spacing: 8) {
+                    statCard(
+                        title: l10n.t("stats.conversions"),
+                        value: "\(settingsManager.conversionCount)",
+                        icon: "arrow.triangle.2.circlepath",
+                        color: .indigo
+                    )
+                    statCard(
+                        title: l10n.t("stats.recoveries"),
+                        value: "\(settingsManager.recoveryCount)",
+                        icon: "arrow.uturn.backward.circle",
+                        color: .purple
+                    )
+                    statCard(
+                        title: l10n.t("stats.aiGenerated"),
+                        value: "\(completionStats.totalCompletions)",
+                        icon: "sparkles",
+                        color: .green
+                    )
+                }
             }
 
             HStack {
@@ -210,24 +215,34 @@ struct ConversionLogView: View {
     // MARK: - Rating Cycle
 
     private func statCard(title: String, value: String, icon: String, color: Color) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(color)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(value)
-                    .font(.body)
-                    .bold()
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.caption2)
+                    .foregroundStyle(color)
                 Text(title)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .truncationMode(.tail)
             }
-            Spacer()
+
+            Text(value)
+                .font(.system(size: 16, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
-        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
         .background(Color(NSColor.controlBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+        )
     }
 
     /// Cycle: nil -> true -> false -> nil
