@@ -1,6 +1,6 @@
 cask "dopishi" do
-  version "1.5.20"
-  sha256 "c529a9d85f4c0e7c905f35bd807562f07e96d5a0c450e0cc2898d99f31c4b7c4"
+  version "1.5.21"
+  sha256 "cbeac9080a892f877e75341b5d72bbf73d9e36be014729bbec69a57b77d4025b"
 
   url "https://github.com/luksiko/dopishi/releases/download/v#{version}/Dopishi-#{version}-universal.dmg"
   name "Dopishi"
