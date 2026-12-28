@@ -1169,7 +1169,12 @@ final class DictationService {
             insertedTranscript = effectiveTarget
         }
         let generation = sessionGeneration
-        service.applyDictationDelta(backspaceCount: diff.backspaceCount, insertion: diff.insertion) { [weak self] in
+        let keepInClipboard = SettingsManager.shared.dictationKeepInClipboard && !isLiveTypingSession
+        service.applyDictationDelta(
+            backspaceCount: diff.backspaceCount,
+            insertion: diff.insertion,
+            keepInClipboard: keepInClipboard
+        ) { [weak self] in
             guard let self, self.sessionGeneration == generation else { return }
             self.isApplyingDelta = false
             self.flushPendingTranscript()
@@ -1191,6 +1196,16 @@ final class DictationService {
         isUsingSpeechAnalyzerSession = false
 
         let committedText = insertedTranscript
+        if SettingsManager.shared.dictationKeepInClipboard && isLiveTypingSession && !committedText.isEmpty {
+            let textToKeep = committedText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !textToKeep.isEmpty {
+                if let service = pendingAccessibilityService {
+                    service.writeToClipboardAndCancelRestore(textToKeep)
+                } else {
+                    TransientPasteboard.writePersistentString(textToKeep)
+                }
+            }
+        }
         if !committedText.isEmpty {
             let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
             let endedWithWhitespace = committedText.last?.isWhitespace == true

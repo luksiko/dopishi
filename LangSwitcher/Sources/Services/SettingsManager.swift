@@ -183,6 +183,13 @@ final class SettingsManager: ObservableObject {
         }
     }
 
+    /// When enabled, leaves the dictated text in the clipboard instead of restoring the previous contents.
+    @Published var dictationKeepInClipboard: Bool {
+        didSet {
+            defaults.set(dictationKeepInClipboard, forKey: Keys.dictationKeepInClipboard)
+        }
+    }
+
     /// Selected speech recognition backend for dictation (macOS built-in vs local Whisper models).
     @Published var dictationEngineMode: DictationEngineMode {
         didSet {
@@ -874,6 +881,7 @@ final class SettingsManager: ObservableObject {
         static let dictationActivationMode = "dictationActivationMode"
         static let dictationLiveTyping = "dictationLiveTyping"
         static let dictationAIPunctuation = "dictationAIPunctuation"
+        static let dictationKeepInClipboard = "dictationKeepInClipboard"
         static let dictationEngineMode = "dictationEngineMode"
         static let dictationPlaySounds = "dictationPlaySounds"
         static let hotkeyKeyCode = "hotkeyKeyCode"
@@ -981,14 +989,10 @@ final class SettingsManager: ObservableObject {
 
         self.dictationLiveTyping = defaults.object(forKey: Keys.dictationLiveTyping) as? Bool ?? false
         self.dictationAIPunctuation = defaults.object(forKey: Keys.dictationAIPunctuation) as? Bool ?? true
+        self.dictationKeepInClipboard = defaults.object(forKey: Keys.dictationKeepInClipboard) as? Bool ?? false
 
         let savedDictationEngine = defaults.string(forKey: Keys.dictationEngineMode)
-        let resolvedEngine = savedDictationEngine.flatMap { DictationEngineMode(rawValue: $0) }
-        if let resolvedEngine, resolvedEngine.isAvailableOnCurrentOS {
-            self.dictationEngineMode = resolvedEngine
-        } else {
-            self.dictationEngineMode = DictationEngineMode.defaultMode
-        }
+        let resolvedDictationEngine = savedDictationEngine.flatMap { DictationEngineMode(rawValue: $0) }
         
         // Fallback hotkey settings (Option+S) for regular mode
         let savedKeyCode = defaults.object(forKey: Keys.hotkeyKeyCode) as? Int
@@ -1119,6 +1123,7 @@ final class SettingsManager: ObservableObject {
         // Load layouts: validate against actual system installed layouts and dynamically merge
         let systemLayouts = KeyboardLayoutDetector.getInstalledLayouts()
         let systemIDs = Set(systemLayouts.map { $0.id.lowercased() })
+        let resolvedEnabledLayouts: [KeyboardLayout]
         
         if let data = defaults.data(forKey: Keys.enabledLayouts),
            let savedLayouts = try? JSONDecoder().decode([KeyboardLayout].self, from: data),
@@ -1133,15 +1138,24 @@ final class SettingsManager: ObservableObject {
                 }
             }
             if merged.count >= 2 {
-                self.enabledLayouts = merged
+                resolvedEnabledLayouts = merged
             } else {
-                self.enabledLayouts = systemLayouts
+                resolvedEnabledLayouts = systemLayouts
                 if let encoded = try? JSONEncoder().encode(systemLayouts) {
                     defaults.set(encoded, forKey: Keys.enabledLayouts)
                 }
             }
         } else {
-            self.enabledLayouts = systemLayouts
+            resolvedEnabledLayouts = systemLayouts
+        }
+        self.enabledLayouts = resolvedEnabledLayouts
+
+        if let resolvedDictationEngine, resolvedDictationEngine.isAvailableOnCurrentOS {
+            self.dictationEngineMode = resolvedDictationEngine
+        } else {
+            self.dictationEngineMode = DictationEngineMode.defaultMode(
+                forLayoutLanguageCodes: resolvedEnabledLayouts.map(\.languageCode)
+            )
         }
 
         migrateSelectedModelFromQwenIfGemmaAvailable()

@@ -31,6 +31,17 @@ public enum TransientPasteboard {
         return pasteboard.changeCount
     }
 
+    /// Atomically writes plain text into the pasteboard without transient/concealed markers
+    /// so it remains available to the user and clipboard history managers.
+    @discardableResult
+    public static func writePersistentString(_ text: String, pasteboard: NSPasteboard = .general) -> Int {
+        pasteboard.clearContents()
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        pasteboard.writeObjects([item])
+        return pasteboard.changeCount
+    }
+
     /// Captures a complete snapshot of all items, types, and raw data on the pasteboard.
     public static func snapshot(pasteboard: NSPasteboard = .general) -> [[(NSPasteboard.PasteboardType, Data)]] {
         pasteboard.pasteboardItems?.map { item in

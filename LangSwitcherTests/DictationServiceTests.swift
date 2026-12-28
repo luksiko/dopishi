@@ -673,4 +673,61 @@ final class DictationServiceTests: XCTestCase {
         XCTAssertGreaterThan(WhisperLanguagePolicy.confidenceFromAvgLogProb(-0.15), 0.85)
         XCTAssertLessThan(WhisperLanguagePolicy.confidenceFromAvgLogProb(-2.0), 0.15)
     }
+
+    @MainActor
+    func testDictationKeepInClipboardSettingPersists() {
+        let key = "dictationKeepInClipboard"
+        let defaults = UserDefaults.standard
+        let originalValue = defaults.object(forKey: key)
+        let originalSetting = SettingsManager.shared.dictationKeepInClipboard
+        defer {
+            SettingsManager.shared.dictationKeepInClipboard = originalSetting
+            if let originalValue {
+                defaults.set(originalValue, forKey: key)
+            } else {
+                defaults.removeObject(forKey: key)
+            }
+        }
+
+        SettingsManager.shared.dictationKeepInClipboard = true
+        XCTAssertTrue(defaults.bool(forKey: key))
+
+        SettingsManager.shared.dictationKeepInClipboard = false
+        XCTAssertFalse(defaults.bool(forKey: key))
+    }
+
+    func testDefaultEngineModeRespectsEnabledLayoutLanguages() {
+        XCTAssertEqual(
+            DictationEngineMode.defaultMode(forLayoutLanguageCodes: ["en"], speechAnalyzerAvailable: true),
+            .appleSpeechAnalyzer
+        )
+        XCTAssertEqual(
+            DictationEngineMode.defaultMode(forLayoutLanguageCodes: ["en", "de", "fr"], speechAnalyzerAvailable: true),
+            .appleSpeechAnalyzer
+        )
+        XCTAssertEqual(
+            DictationEngineMode.defaultMode(forLayoutLanguageCodes: ["en", "ru"], speechAnalyzerAvailable: true),
+            .system
+        )
+        XCTAssertEqual(
+            DictationEngineMode.defaultMode(forLayoutLanguageCodes: ["ru"], speechAnalyzerAvailable: true),
+            .system
+        )
+        XCTAssertEqual(
+            DictationEngineMode.defaultMode(forLayoutLanguageCodes: ["en", "uk"], speechAnalyzerAvailable: true),
+            .system
+        )
+        XCTAssertEqual(
+            DictationEngineMode.defaultMode(forLayoutLanguageCodes: ["en", "pl"], speechAnalyzerAvailable: true),
+            .system
+        )
+        XCTAssertEqual(
+            DictationEngineMode.defaultMode(forLayoutLanguageCodes: ["en"], speechAnalyzerAvailable: false),
+            .system
+        )
+        XCTAssertEqual(
+            DictationEngineMode.defaultMode(forLayoutLanguageCodes: [], speechAnalyzerAvailable: true),
+            .appleSpeechAnalyzer
+        )
+    }
 }

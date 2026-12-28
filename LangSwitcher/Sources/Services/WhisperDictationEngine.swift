@@ -215,12 +215,39 @@ enum DictationEngineMode: String, CaseIterable, Identifiable, Codable {
 
     var id: String { rawValue }
 
-    /// Prefers macOS 26+ native `SpeechAnalyzer` on supported systems, falling back to `SFSpeechRecognizer`.
+    /// Language codes that Apple's `SpeechTranscriber` does not natively support in `SpeechAnalyzer`.
+    /// When any enabled layout uses one of these languages, default selection falls back to `.system` (`SFSpeechRecognizer`).
+    static let speechAnalyzerUnsupportedLanguageCodes: Set<String> = ["ru", "uk", "ua", "pl"]
+
+    static var isSpeechAnalyzerAvailableOnCurrentOS: Bool {
+        if #available(macOS 26.0, *) {
+            return SpeechAnalyzerDictationEngine.isAvailable
+        }
+        return false
+    }
+
+    /// Prefers macOS 26+ native `SpeechAnalyzer` only when all enabled input languages are supported
+    /// by `SpeechTranscriber`; otherwise falls back to built-in `SFSpeechRecognizer` (`.system`).
     static var defaultMode: DictationEngineMode {
-        if #available(macOS 26.0, *), SpeechAnalyzerDictationEngine.isAvailable {
+        let codes = KeyboardLayoutDetector.getInstalledLayouts().map(\.languageCode)
+        return defaultMode(forLayoutLanguageCodes: codes)
+    }
+
+    static func defaultMode(
+        forLayoutLanguageCodes languageCodes: [String],
+        speechAnalyzerAvailable: Bool = isSpeechAnalyzerAvailableOnCurrentOS
+    ) -> DictationEngineMode {
+        guard speechAnalyzerAvailable else {
+            return .system
+        }
+        let normalized = languageCodes
+            .map { WhisperLanguagePolicy.normalizeLanguageCode($0) }
+            .filter { !$0.isEmpty }
+        guard !normalized.isEmpty else {
             return .appleSpeechAnalyzer
         }
-        return .system
+        let allSupported = normalized.allSatisfy { !speechAnalyzerUnsupportedLanguageCodes.contains($0) }
+        return allSupported ? .appleSpeechAnalyzer : .system
     }
 
     var whisperVariant: String? {

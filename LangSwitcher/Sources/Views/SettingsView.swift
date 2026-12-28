@@ -385,6 +385,13 @@ struct DictationSettingsTab: View {
                 Toggle(l10n.t("dictation.playSounds"), isOn: $settingsManager.dictationPlaySounds)
                     .disabled(!settingsManager.dictationEnabled)
 
+                Toggle(l10n.t("dictation.keepInClipboard"), isOn: $settingsManager.dictationKeepInClipboard)
+                    .disabled(!settingsManager.dictationEnabled)
+
+                Text(l10n.t("dictation.keepInClipboard.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
                 Text(l10n.t(
                     settingsManager.dictationActivationMode == .holdToTalk &&
                     settingsManager.dictationKey != .capsLock
