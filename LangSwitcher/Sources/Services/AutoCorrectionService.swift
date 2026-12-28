@@ -83,6 +83,7 @@ final class AutoCorrectionService {
     private var consumedAcceptanceKeys: Set<UInt16> = []
     private var replacementSession = ReplacementSession()
     private var isProcessingCorrection: Bool { replacementSession.isBusy }
+    private var isAutoCorrectionInFlight = false
     private var pendingCorrectionEvents: [CGEvent] = []
     private var correctionSafetyTimer: DispatchWorkItem?
     private var eventTap: CFMachPort?
@@ -2442,6 +2443,7 @@ final class AutoCorrectionService {
         correctionSafetyTimer?.cancel()
         correctionSafetyTimer = nil
         replacementSession.finish(operation)
+        isAutoCorrectionInFlight = false
         onSuccess?()
         flushPendingCorrectionEvents()
     }
@@ -2450,13 +2452,16 @@ final class AutoCorrectionService {
         correctionSafetyTimer?.cancel()
         correctionSafetyTimer = nil
         replacementSession.cancel()
+        isAutoCorrectionInFlight = false
         accessibilityService.cancelPendingReplacement()
         flushPendingCorrectionEvents()
     }
 
     /// Handles keyboard events when a replacement is currently in flight.
-    /// In accordance with Cotypist's non-blocking input architecture, physical typing events
-    /// are NEVER intercepted or held in a synthetic event buffer.
+    /// During auto-correction of a completed word (~35-100ms in Electron/web editors),
+    /// normal typing keystrokes are buffered and replayed in order once the replacement
+    /// completes so fast multi-word typing does not cancel the previous word's correction.
+    /// During autocompletion pastes, typing cancels and passes through with 0ms latency.
     func handleEventDuringActiveCorrection(_ event: CGEvent) -> Bool {
         guard isProcessingCorrection else { return false }
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
@@ -2485,10 +2490,16 @@ final class AutoCorrectionService {
             return false // not consumed, let through
         }
 
-        // 4. Any subsequent user typing cancels in-flight replacement to prevent race conditions,
-        // and passes straight through to the host editor without any synthetic lag.
+        // 4. During auto-correction replacement, buffer normal typing keys briefly (guarded by
+        // max 10 events + 350ms watchdog) so typing the next word doesn't abort the previous word's fix.
+        if isAutoCorrectionInFlight {
+            bufferEventDuringCorrection(event)
+            return true // consumed and replayed after replacement finishes
+        }
+
+        // 5. During autocompletion paste, cancel and pass straight through with 0ms latency.
         cancelActiveCorrectionAndFlush()
-        return false // pass through directly, 0ms latency
+        return false
     }
 
     private func startReplacementWatchdog(operation: Int) {
@@ -2505,6 +2516,7 @@ final class AutoCorrectionService {
     @discardableResult
     private func performCheckedReplacement(expected: String, replacement: String, target existingTarget: AccessibilityService.ReplacementTarget? = nil, onSuccess: @escaping (Bool) -> Void) -> Bool {
         guard let operation = replacementSession.begin() else { return false }
+        isAutoCorrectionInFlight = true
         let initialRevision = physicalInputRevision
         startReplacementWatchdog(operation: operation)
         completionRefresh.cancel()
