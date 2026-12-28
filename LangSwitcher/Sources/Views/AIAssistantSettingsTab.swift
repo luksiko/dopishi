@@ -290,11 +290,7 @@ struct AIAssistantSettingsTab: View {
 
             // MARK: - Section 2: Local AI Models (Dropdown & RAM Guide)
             Section(l10n.t("ai.model.recommended")) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(l10n.t("ai.model.recommended.desc"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
+                VStack(alignment: .leading, spacing: 8) {
                     // Model Dropdown Picker
                     Picker(l10n.t("ai.model.picker.label"), selection: Binding(
                         get: { settingsManager.selectedModelId },
@@ -341,6 +337,16 @@ struct AIAssistantSettingsTab: View {
 
                     // Details Card for Selected Model
                     selectedModelCard(modelManager.currentModel)
+
+                    // Background downloads strip (models downloading while another model is selected)
+                    let backgroundDownloads = modelManager.activeDownloadingModels.filter { $0.id != modelManager.currentModel.id }
+                    if !backgroundDownloads.isEmpty {
+                        VStack(spacing: 6) {
+                            ForEach(backgroundDownloads) { model in
+                                backgroundDownloadRow(model)
+                            }
+                        }
+                    }
 
                     Divider()
                         .padding(.vertical, 2)
@@ -695,10 +701,21 @@ struct AIAssistantSettingsTab: View {
     // MARK: - Helper Views & Components
 
     private func pickerTitle(for model: RecommendedAIModel) -> String {
+        let modelState = modelManager.state(for: model)
+        let statusTag: String
+        switch modelState {
+        case .ready:
+            statusTag = " ✓"
+        case .downloading(let progress, _, _):
+            statusTag = " ↓ \(Int(progress * 100))%"
+        case .error:
+            statusTag = " ⚠"
+        case .notDownloaded:
+            statusTag = ""
+        }
+        let pro = (model.ramTier.contains("24") || model.id == "gemma-4-e2b") ? " · PRO" : ""
         let star = model.isDefault ? " ★" : ""
-        let downloaded = modelManager.isDownloaded(model: model) ? " ✓" : ""
-        let pro = (model.ramTier.contains("24") || model.id == "gemma-4-e2b") ? " [PRO]" : ""
-        return "\(model.name) (\(model.localizedSize(using: l10n)))\(star)\(downloaded)\(pro)"
+        return "\(model.name) · \(model.localizedSize(using: l10n))\(star)\(pro)\(statusTag)"
     }
 
     private var customPickerTitle: String {
@@ -707,47 +724,146 @@ struct AIAssistantSettingsTab: View {
         }
         let fileName = (settingsManager.customModelPath as NSString).lastPathComponent
         let size = modelManager.currentModel.isCustom ? modelManager.currentModel.localizedSize(using: l10n) : ""
-        let sizePart = size.isEmpty ? "" : " (\(size))"
-        return "📁 \(fileName)\(sizePart)"
+        let sizePart = size.isEmpty ? "" : " · \(size)"
+        return "📁 \(fileName)\(sizePart) ✓"
+    }
+
+    private func isEngineLoaded(model: RecommendedAIModel) -> Bool {
+        guard inferenceEngine.isRunning, let loadedPath = inferenceEngine.currentLoadedModelPath else {
+            return false
+        }
+        if model.isCustom {
+            return loadedPath == settingsManager.customModelPath
+        }
+        return loadedPath == modelManager.modelPath(for: model)
+    }
+
+    @ViewBuilder
+    private func modelStatusBadge(for model: RecommendedAIModel, state: AIModelState) -> some View {
+        switch state {
+        case .ready:
+            let active = isEngineLoaded(model: model)
+            HStack(spacing: 4) {
+                Image(systemName: active ? "bolt.circle.fill" : "checkmark.circle.fill")
+                    .font(.caption2)
+                Text(l10n.t(active ? "ai.model.active" : "ai.model.downloaded"))
+                    .font(.caption2)
+                    .fontWeight(.medium)
+            }
+            .foregroundStyle(.green)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.green.opacity(0.12))
+            .clipShape(Capsule())
+        case .downloading(let progress, _, _):
+            HStack(spacing: 4) {
+                ProgressView()
+                    .controlSize(.mini)
+                Text("\(Int(progress * 100))%")
+                    .font(.caption2)
+                    .fontWeight(.medium)
+                    .monospacedDigit()
+            }
+            .foregroundStyle(.blue)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.blue.opacity(0.12))
+            .clipShape(Capsule())
+        case .error:
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.caption2)
+                Text(l10n.t("ai.model.status.error"))
+                    .font(.caption2)
+                    .fontWeight(.medium)
+            }
+            .foregroundStyle(.red)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.red.opacity(0.12))
+            .clipShape(Capsule())
+        case .notDownloaded:
+            Text(l10n.t("ai.model.status.notDownloaded"))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Color.secondary.opacity(0.1))
+                .clipShape(Capsule())
+        }
+    }
+
+    @ViewBuilder
+    private func backgroundDownloadRow(_ model: RecommendedAIModel) -> some View {
+        if case .downloading(let progress, _, _) = modelManager.state(for: model) {
+            let speed = modelManager.downloadSpeed(for: model)
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.blue)
+                Button {
+                    modelManager.selectModel(model)
+                } label: {
+                    Text(model.name)
+                        .font(.caption)
+                        .fontWeight(.medium)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+
+                ProgressView(value: progress, total: 1.0)
+                    .progressViewStyle(.linear)
+                    .frame(maxWidth: 110)
+
+                Text(speed.isEmpty ? "\(Int(progress * 100))%" : "\(Int(progress * 100))% · \(speed)")
+                    .font(.caption2)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+
+                Spacer(minLength: 4)
+
+                Button(l10n.t("ai.model.cancelDownload")) {
+                    modelManager.cancelDownload(model: model)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.blue.opacity(0.08))
+            .cornerRadius(8)
+        }
+    }
+
+    private func formatBytes(_ bytes: Int64) -> String {
+        let mb = Double(bytes) / (1024 * 1024)
+        if mb >= 1024 {
+            return String(format: "%.2f %@", mb / 1024, l10n.currentLanguage == "ru" ? "ГБ" : "GB")
+        }
+        return String(format: "%.0f %@", mb, l10n.currentLanguage == "ru" ? "МБ" : "MB")
     }
 
     @ViewBuilder
     private func selectedModelCard(_ model: RecommendedAIModel) -> some View {
-        let isDownloaded = modelManager.isDownloaded(model: model)
+        let modelState = modelManager.state(for: model)
+        let isDownloaded = modelState.isReady
+        let speed = modelManager.downloadSpeed(for: model)
 
         VStack(alignment: .leading, spacing: 8) {
-            // Title & Badges
+            // Header: Name, compact spec pill, clear status badge
             HStack(alignment: .center, spacing: 6) {
                 Text(model.name)
                     .font(.subheadline)
                     .fontWeight(.semibold)
                     .lineLimit(1)
 
-                if !model.sizeText.isEmpty {
-                    Text(model.localizedSize(using: l10n))
+                let specParts = [model.localizedSize(using: l10n), l10n.t(model.ramTierKey)]
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " · ")
+                if !specParts.isEmpty {
+                    Text(specParts)
                         .font(.caption2)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.secondary.opacity(0.12))
-                        .cornerRadius(6)
-                }
-
-                Text(l10n.t(model.ramTierKey))
-                    .font(.caption2)
-                    .foregroundStyle(.purple)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.purple.opacity(0.12))
-                    .cornerRadius(6)
-
-                if model.isDefault {
-                    Text(l10n.t("ai.model.badge.recommended"))
-                        .font(.caption2)
-                        .foregroundStyle(.blue)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.blue.opacity(0.12))
-                        .cornerRadius(6)
+                        .foregroundStyle(.secondary)
                 }
 
                 if model.ramTier.contains("24") || model.id == "gemma-4-e2b" {
@@ -756,72 +872,88 @@ struct AIAssistantSettingsTab: View {
 
                 Spacer()
 
-                if isDownloaded {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                        Text(l10n.t("ai.model.active"))
-                            .font(.caption)
-                            .foregroundStyle(.green)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.green.opacity(0.12))
-                    .cornerRadius(10)
-                }
+                modelStatusBadge(for: model, state: modelState)
             }
 
-            // Description or Custom Path
+            // Single concise line for custom path (omit verbose marketing text)
             if model.isCustom {
-                if settingsManager.customModelPath.isEmpty {
-                    Text(l10n.t("ai.model.custom.noFileSelected"))
+                Text(settingsManager.customModelPath.isEmpty
+                     ? l10n.t("ai.model.custom.noFileSelected")
+                     : settingsManager.customModelPath)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            // Error details when download or validation failed
+            if case .error(let message) = modelState {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text(String(format: l10n.t("ai.model.custom.path"), settingsManager.customModelPath))
+                        .foregroundStyle(.red)
+                    Text(message)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.red)
                         .lineLimit(2)
                 }
-            } else {
-                Text(l10n.t(model.descriptionKey))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .padding(6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.red.opacity(0.08))
+                .cornerRadius(6)
             }
 
-            // Action Controls
-            HStack(spacing: 8) {
-                if model.isCustom {
-                    Button {
-                        selectCustomModelFile()
-                    } label: {
-                        Label(
-                            settingsManager.customModelPath.isEmpty ? l10n.t("ai.model.custom.chooseFile") : l10n.t("ai.model.custom.changeFile"),
-                            systemImage: "folder"
-                        )
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+            // Download progress bar
+            if case .downloading(let progress, let bytesWritten, let totalBytes) = modelState {
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: progress, total: 1.0)
+                        .progressViewStyle(.linear)
 
-                    if !settingsManager.customModelPath.isEmpty {
-                        Button(role: .destructive) {
-                            modelToDelete = model
-                            showDeleteAlert = true
-                        } label: {
-                            Text(l10n.t("ai.model.custom.disconnect"))
+                    HStack(spacing: 6) {
+                        Text("\(formatBytes(bytesWritten)) / \(formatBytes(totalBytes))")
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                        if !speed.isEmpty {
+                            Text("· \(speed)")
+                                .font(.caption2)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.plain)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    }
-                } else {
-                    if case .downloading(let progress, _, _) = modelManager.state,
-                       modelManager.currentModel.id == model.id {
+                        Spacer()
                         Button(l10n.t("ai.model.cancelDownload")) {
-                            modelManager.cancelDownload()
+                            modelManager.cancelDownload(model: model)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                }
+            } else {
+                // Action row
+                HStack(spacing: 8) {
+                    if model.isCustom {
+                        Button {
+                            selectCustomModelFile()
+                        } label: {
+                            Label(
+                                settingsManager.customModelPath.isEmpty ? l10n.t("ai.model.custom.chooseFile") : l10n.t("ai.model.custom.changeFile"),
+                                systemImage: "folder"
+                            )
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+
+                        if !settingsManager.customModelPath.isEmpty {
+                            Button(role: .destructive) {
+                                modelToDelete = model
+                                showDeleteAlert = true
+                            } label: {
+                                Text(l10n.t("ai.model.custom.disconnect"))
+                            }
+                            .buttonStyle(.plain)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
                     } else if isDownloaded {
                         Button {
                             modelToDelete = model
@@ -833,43 +965,21 @@ struct AIAssistantSettingsTab: View {
                         .buttonStyle(.plain)
                         .font(.caption)
                     } else {
+                        let isError: Bool = { if case .error = modelState { return true } else { return false } }()
                         Button {
                             modelManager.startDownload(model: model)
                         } label: {
                             Label(
-                                String(format: l10n.t("ai.model.downloadButton"), model.localizedSize(using: l10n)),
-                                systemImage: "arrow.down.circle"
+                                l10n.t(isError ? "ai.model.retryDownload" : "ai.model.downloadShort"),
+                                systemImage: isError ? "arrow.clockwise" : "arrow.down.circle"
                             )
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
-                        .disabled(modelManager.state.isDownloading)
                     }
+
+                    Spacer()
                 }
-
-                Spacer()
-            }
-            .padding(.top, 2)
-
-            // Downloading progress bar
-            if case .downloading(let progress, _, _) = modelManager.state,
-               modelManager.currentModel.id == model.id {
-                VStack(alignment: .leading, spacing: 3) {
-                    ProgressView(value: progress, total: 1.0)
-                        .progressViewStyle(.linear)
-
-                    HStack {
-                        Text("\(Int(progress * 100))%")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        if !modelManager.downloadSpeed.isEmpty {
-                            Text("• \(modelManager.downloadSpeed)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .padding(.top, 4)
             }
         }
         .padding(10)

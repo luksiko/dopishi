@@ -65,12 +65,12 @@ struct RecommendedAIModel: Identifiable, Hashable, Codable {
             id: "smollm2-360m",
             name: "SmolLM2 360M Instruct",
             descriptionKey: "ai.model.desc.smollm360m",
-            sizeText: "~229 MB",
+            sizeText: "~258 MB",
             ramTier: "8 GB",
             ramTierKey: "ai.model.tier.8gb",
-            estimatedSizeBytes: 240_000_000,
-            fileName: "smollm2-360m-instruct-q4_k_m.gguf",
-            downloadURL: URL(string: "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct-GGUF/resolve/main/smollm2-360m-instruct-q4_k_m.gguf")!,
+            estimatedSizeBytes: 270_590_880,
+            fileName: "SmolLM2-360M-Instruct-Q4_K_M.gguf",
+            downloadURL: URL(string: "https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/resolve/main/SmolLM2-360M-Instruct-Q4_K_M.gguf")!,
             isDefault: false
         ),
         RecommendedAIModel(
@@ -140,9 +140,9 @@ struct RecommendedAIModel: Identifiable, Hashable, Codable {
             sizeText: "~3.5 GB",
             ramTier: "16–24+ GB",
             ramTierKey: "ai.model.tier.16_24gb",
-            estimatedSizeBytes: 3_467_429_152,
+            estimatedSizeBytes: 3_427_862_240,
             fileName: "gemma-4-E2B-i1-Q4_K_M.gguf",
-            downloadURL: URL(string: "https://huggingface.co/mradermacher/gemma-4-E2B-i1-GGUF/resolve/main/gemma-4-E2B-i1-Q4_K_M.gguf")!,
+            downloadURL: URL(string: "https://huggingface.co/mradermacher/gemma-4-E2B-i1-GGUF/resolve/main/gemma-4-E2B.i1-Q4_K_M.gguf")!,
             isDefault: true
         ),
         RecommendedAIModel(

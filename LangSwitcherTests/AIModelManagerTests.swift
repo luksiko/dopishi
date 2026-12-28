@@ -81,8 +81,10 @@ final class AIModelManagerTests: XCTestCase {
         XCTAssertTrue(RecommendedAIModel.allModels.contains(where: { $0.id == "qwen2.5-1.5b" }))
         XCTAssertTrue(RecommendedAIModel.allModels.contains(where: { $0.id == "gemma-2-2b" }))
         XCTAssertTrue(RecommendedAIModel.allModels.contains(where: { $0.id == "gemma-4-e2b" }))
+        let smollm = RecommendedAIModel.model(for: "smollm2-360m")
+        XCTAssertTrue(smollm.downloadURL.absoluteString.contains("bartowski/SmolLM2-360M-Instruct-GGUF/resolve/main/SmolLM2-360M-Instruct-Q4_K_M.gguf"))
         let gemma4 = RecommendedAIModel.model(for: "gemma-4-e2b")
-        XCTAssertTrue(gemma4.downloadURL.absoluteString.contains("mradermacher/gemma-4-E2B-i1-GGUF"))
+        XCTAssertTrue(gemma4.downloadURL.absoluteString.contains("mradermacher/gemma-4-E2B-i1-GGUF/resolve/main/gemma-4-E2B.i1-Q4_K_M.gguf"))
         XCTAssertTrue(gemma4.isDefault)
         XCTAssertEqual(RecommendedAIModel.defaultModelID, "gemma-4-e2b")
         XCTAssertTrue(RecommendedAIModel.allModels.contains(where: { $0.id == "qwen2.5-3b" }))
@@ -100,13 +102,13 @@ final class AIModelManagerTests: XCTestCase {
         
         // English
         XCTAssertEqual(qwen05.localizedSize(language: "en"), "~390 MB")
-        XCTAssertEqual(smollm.localizedSize(language: "en"), "~229 MB")
+        XCTAssertEqual(smollm.localizedSize(language: "en"), "~258 MB")
         XCTAssertEqual(qwen15.localizedSize(language: "en"), "~986 MB")
         XCTAssertEqual(llama.localizedSize(language: "en"), "~770 MB")
         
         // Russian
         XCTAssertEqual(qwen05.localizedSize(language: "ru"), "~390 МБ")
-        XCTAssertEqual(smollm.localizedSize(language: "ru"), "~229 МБ")
+        XCTAssertEqual(smollm.localizedSize(language: "ru"), "~258 МБ")
         XCTAssertEqual(qwen15.localizedSize(language: "ru"), "~986 МБ")
         XCTAssertEqual(llama.localizedSize(language: "ru"), "~770 МБ")
         
@@ -114,13 +116,13 @@ final class AIModelManagerTests: XCTestCase {
         let l10n = LocalizationManager.shared
         l10n.currentLanguage = "ru"
         let ruButtonFormat = l10n.t("ai.model.downloadButton")
-        XCTAssertEqual(String(format: ruButtonFormat, smollm.localizedSize(using: l10n)), "Загрузить модель (~229 МБ)")
+        XCTAssertEqual(String(format: ruButtonFormat, smollm.localizedSize(using: l10n)), "Загрузить модель (~258 МБ)")
         XCTAssertEqual(String(format: ruButtonFormat, qwen15.localizedSize(using: l10n)), "Загрузить модель (~986 МБ)")
         XCTAssertEqual(String(format: ruButtonFormat, llama.localizedSize(using: l10n)), "Загрузить модель (~770 МБ)")
         
         l10n.currentLanguage = "en"
         let enButtonFormat = l10n.t("ai.model.downloadButton")
-        XCTAssertEqual(String(format: enButtonFormat, smollm.localizedSize(using: l10n)), "Download Model (~229 MB)")
+        XCTAssertEqual(String(format: enButtonFormat, smollm.localizedSize(using: l10n)), "Download Model (~258 MB)")
     }
     
     func testSwitchModelUpdatesState() {
@@ -129,6 +131,29 @@ final class AIModelManagerTests: XCTestCase {
         manager.selectModel(smollm)
         XCTAssertEqual(manager.currentModel.id, "smollm2-360m")
         XCTAssertEqual(SettingsManager.shared.selectedModelId, "smollm2-360m")
+    }
+
+    func testSwitchModelDoesNotInterruptActiveDownload() {
+        let manager = AIModelManager(modelsDirectory: tempDirectory)
+        let smollm = RecommendedAIModel.model(for: "smollm2-360m")
+        let qwen = RecommendedAIModel.model(for: "qwen2.5-0.5b")
+
+        manager.selectModel(smollm)
+        manager.startDownload(model: smollm)
+        XCTAssertTrue(manager.isDownloading(model: smollm))
+        XCTAssertTrue(manager.activeDownloadingModels.contains(where: { $0.id == smollm.id }))
+
+        // Switch to another model — previous download MUST keep running
+        manager.selectModel(qwen)
+        XCTAssertEqual(manager.currentModel.id, qwen.id)
+        XCTAssertFalse(manager.state.isDownloading)
+        XCTAssertTrue(manager.isDownloading(model: smollm))
+        XCTAssertTrue(manager.activeDownloadingModels.contains(where: { $0.id == smollm.id }))
+
+        // Cancelling the specific download cleans it up
+        manager.cancelDownload(model: smollm)
+        XCTAssertFalse(manager.isDownloading(model: smollm))
+        XCTAssertTrue(manager.activeDownloadingModels.isEmpty)
     }
     
     func testCustomModelSelectionAndLifecycle() {

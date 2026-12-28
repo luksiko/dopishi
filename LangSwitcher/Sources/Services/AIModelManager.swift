@@ -39,12 +39,26 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
     @Published private(set) var state: AIModelState = .notDownloaded
     @Published private(set) var downloadSpeed: String = ""
     @Published private(set) var currentModel: RecommendedAIModel = RecommendedAIModel.model(for: RecommendedAIModel.defaultModelID)
+    @Published private(set) var modelStates: [String: AIModelState] = [:]
+    @Published private(set) var downloadSpeeds: [String: String] = [:]
     
-    private var downloadTask: URLSessionDownloadTask?
-    private var urlSession: URLSession?
-    private var lastSpeedCheckTime: Date?
-    private var lastBytesWritten: Int64 = 0
-    private var activeDownloadingModel: RecommendedAIModel?
+    private final class ModelDownloadSession {
+        let model: RecommendedAIModel
+        let session: URLSession
+        let task: URLSessionDownloadTask
+        var lastSpeedCheckTime: Date
+        var lastBytesWritten: Int64
+        
+        init(model: RecommendedAIModel, session: URLSession, task: URLSessionDownloadTask) {
+            self.model = model
+            self.session = session
+            self.task = task
+            self.lastSpeedCheckTime = Date()
+            self.lastBytesWritten = 0
+        }
+    }
+    
+    private var activeDownloads: [String: ModelDownloadSession] = [:]
     
     private let customModelsDirectory: URL?
     
@@ -258,7 +272,50 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         return nil
     }
 
-    /// Switch active model
+    /// Current state for a specific model (independent of which model is selected).
+    func state(for model: RecommendedAIModel) -> AIModelState {
+        if let active = modelStates[model.id] {
+            switch active {
+            case .downloading, .error:
+                return active
+            case .ready(let path, let size):
+                if FileManager.default.fileExists(atPath: path) {
+                    return .ready(modelPath: path, fileSize: size)
+                }
+            case .notDownloaded:
+                break
+            }
+        }
+        if let path = modelPath(for: model), let size = Self.fileSize(at: path) {
+            return .ready(modelPath: path, fileSize: size)
+        }
+        return .notDownloaded
+    }
+    
+    /// Current download speed string for a specific model.
+    func downloadSpeed(for model: RecommendedAIModel) -> String {
+        downloadSpeeds[model.id] ?? ""
+    }
+    
+    /// Whether a specific model is currently downloading.
+    func isDownloading(model: RecommendedAIModel) -> Bool {
+        if case .downloading = modelStates[model.id] { return true }
+        return activeDownloads[model.id] != nil
+    }
+    
+    /// All models currently downloading, sorted by name.
+    var activeDownloadingModels: [RecommendedAIModel] {
+        activeDownloads.values
+            .map(\.model)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+    
+    private func syncCurrentState() {
+        self.state = modelStates[currentModel.id] ?? .notDownloaded
+        self.downloadSpeed = downloadSpeeds[currentModel.id] ?? ""
+    }
+    
+    /// Switch active model without interrupting any in-progress downloads.
     func selectModel(_ model: RecommendedAIModel) {
         currentModel = model
         SettingsManager.shared.selectedModelId = model.id
@@ -357,15 +414,24 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
             let customPath = SettingsManager.shared.customModelPath
             if !customPath.isEmpty && fileManager.fileExists(atPath: customPath) {
                 guard Self.hasGGUFHeader(at: customPath) else {
-                    self.state = .error(message: LocalizationManager.shared.t("ai.model.invalidGGUF"))
+                    modelStates[currentModel.id] = .error(message: LocalizationManager.shared.t("ai.model.invalidGGUF"))
+                    syncCurrentState()
                     return
                 }
                 if let size = Self.fileSize(at: customPath), size > 1_000_000 {
-                    self.state = .ready(modelPath: customPath, fileSize: size)
+                    modelStates[currentModel.id] = .ready(modelPath: customPath, fileSize: size)
+                    syncCurrentState()
                     return
                 }
             }
-            self.state = .notDownloaded
+            modelStates[currentModel.id] = .notDownloaded
+            syncCurrentState()
+            return
+        }
+        
+        // Preserve active download state for the current model
+        if activeDownloads[currentModel.id] != nil, case .downloading = modelStates[currentModel.id] {
+            syncCurrentState()
             return
         }
         
@@ -374,7 +440,8 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         // 1. Check primary Application Support path
         if fileManager.fileExists(atPath: targetURL.path) {
             if let size = Self.fileSize(at: targetURL.path), size > 10_000_000 {
-                self.state = .ready(modelPath: targetURL.path, fileSize: size)
+                modelStates[currentModel.id] = .ready(modelPath: targetURL.path, fileSize: size)
+                syncCurrentState()
                 return
             }
         }
@@ -384,63 +451,68 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
             if path != targetURL.path, fileManager.fileExists(atPath: path),
                Self.hasGGUFHeader(at: path),
                let size = Self.fileSize(at: path), size > 10_000_000 {
-                self.state = .ready(modelPath: path, fileSize: size)
+                modelStates[currentModel.id] = .ready(modelPath: path, fileSize: size)
+                syncCurrentState()
                 return
             }
         }
         
-        if case .downloading = state {
+        // Preserve error state until user retries or cancels
+        if case .error = modelStates[currentModel.id] {
+            syncCurrentState()
             return
         }
-        self.state = .notDownloaded
+        
+        modelStates[currentModel.id] = .notDownloaded
+        syncCurrentState()
     }
     
-    /// Start 1-click download of the model weights
+    /// Start 1-click download of the model weights without interrupting other downloads
     func startDownload(model: RecommendedAIModel? = nil) {
         let targetModel = model ?? currentModel
         guard targetModel.id != RecommendedAIModel.customModelID else { return }
-        if targetModel.id != currentModel.id {
-            selectModel(targetModel)
-        }
-        guard !state.isDownloading else { return }
+        guard activeDownloads[targetModel.id] == nil else { return }
         
         let fileManager = FileManager.default
         do {
             try fileManager.createDirectory(at: modelsDirectoryURL, withIntermediateDirectories: true)
         } catch {
-            self.state = .error(message: error.localizedDescription)
+            modelStates[targetModel.id] = .error(message: error.localizedDescription)
+            syncCurrentState()
             return
         }
         
-        self.activeDownloadingModel = targetModel
-        self.state = .downloading(progress: 0.0, bytesWritten: 0, totalBytes: targetModel.estimatedSizeBytes)
-        self.downloadSpeed = ""
-        self.lastSpeedCheckTime = Date()
-        self.lastBytesWritten = 0
-        
-        downloadTask?.cancel()
-        downloadTask = nil
-        urlSession?.invalidateAndCancel()
-        urlSession = nil
+        modelStates[targetModel.id] = .downloading(progress: 0.0, bytesWritten: 0, totalBytes: targetModel.estimatedSizeBytes)
+        downloadSpeeds[targetModel.id] = ""
+        syncCurrentState()
         
         let config = URLSessionConfiguration.default
         let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
-        self.urlSession = session
-        
         let task = session.downloadTask(with: targetModel.downloadURL)
         task.taskDescription = targetModel.id
-        self.downloadTask = task
+        activeDownloads[targetModel.id] = ModelDownloadSession(model: targetModel, session: session, task: task)
         task.resume()
     }
     
-    /// Cancel in-progress download
-    func cancelDownload() {
-        downloadTask?.cancel()
-        downloadTask = nil
-        urlSession?.invalidateAndCancel()
-        urlSession = nil
-        activeDownloadingModel = nil
-        checkExistingModel()
+    /// Cancel in-progress download for a specific model (or the currently selected model)
+    func cancelDownload(model: RecommendedAIModel? = nil) {
+        let targetModel = model ?? currentModel
+        guard let download = activeDownloads.removeValue(forKey: targetModel.id) else {
+            if case .error = modelStates[targetModel.id] {
+                modelStates[targetModel.id] = .notDownloaded
+                syncCurrentState()
+            }
+            return
+        }
+        download.task.cancel()
+        download.session.invalidateAndCancel()
+        downloadSpeeds.removeValue(forKey: targetModel.id)
+        if let path = modelPath(for: targetModel), let size = Self.fileSize(at: path) {
+            modelStates[targetModel.id] = .ready(modelPath: path, fileSize: size)
+        } else {
+            modelStates[targetModel.id] = .notDownloaded
+        }
+        syncCurrentState()
     }
     
     /// Delete downloaded model weights or disconnect custom model
@@ -459,15 +531,17 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         if AIInferenceEngine.shared.currentLoadedModelPath == path {
             AIInferenceEngine.shared.stop()
         }
-        if activeDownloadingModel?.id == targetModel.id {
-            cancelDownload()
+        if activeDownloads[targetModel.id] != nil {
+            cancelDownload(model: targetModel)
         }
         let fileManager = FileManager.default
         if fileManager.fileExists(atPath: path) {
             try? fileManager.removeItem(atPath: path)
         }
+        modelStates[targetModel.id] = .notDownloaded
+        downloadSpeeds.removeValue(forKey: targetModel.id)
         if targetModel.id == currentModel.id {
-            self.state = .notDownloaded
+            syncCurrentState()
         }
     }
     
@@ -484,20 +558,23 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         let fallbackSize = RecommendedAIModel.model(for: modelID).estimatedSizeBytes
         
         Task { @MainActor in
-            guard self.urlSession === session, self.state.isDownloading else { return }
+            guard let download = self.activeDownloads[modelID], download.session === session else { return }
             let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : fallbackSize
             let progress = min(1.0, max(0.0, Double(totalBytesWritten) / Double(expected)))
-            self.state = .downloading(progress: progress, bytesWritten: totalBytesWritten, totalBytes: expected)
+            self.modelStates[modelID] = .downloading(progress: progress, bytesWritten: totalBytesWritten, totalBytes: expected)
             
             let now = Date()
-            if let lastTime = self.lastSpeedCheckTime, now.timeIntervalSince(lastTime) >= 1.0 {
-                let interval = now.timeIntervalSince(lastTime)
-                let bytesInInterval = totalBytesWritten - self.lastBytesWritten
-                let bytesPerSec = Double(bytesInInterval) / interval
+            let interval = now.timeIntervalSince(download.lastSpeedCheckTime)
+            if interval >= 0.75 {
+                let bytesInInterval = totalBytesWritten - download.lastBytesWritten
+                let bytesPerSec = max(0, Double(bytesInInterval) / interval)
                 let mbPerSec = bytesPerSec / (1024 * 1024)
-                self.downloadSpeed = String(format: "%.1f MB/s", mbPerSec)
-                self.lastSpeedCheckTime = now
-                self.lastBytesWritten = totalBytesWritten
+                self.downloadSpeeds[modelID] = String(format: "%.1f MB/s", mbPerSec)
+                download.lastSpeedCheckTime = now
+                download.lastBytesWritten = totalBytesWritten
+            }
+            if modelID == self.currentModel.id {
+                self.syncCurrentState()
             }
         }
     }
@@ -533,18 +610,25 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         
         session.finishTasksAndInvalidate()
         Task { @MainActor in
-            guard self.urlSession === session else { return }
-            self.activeDownloadingModel = nil
-            self.downloadTask = nil
-            self.urlSession = nil
+            guard let download = self.activeDownloads[modelID], download.session === session else { return }
+            self.activeDownloads.removeValue(forKey: modelID)
+            self.downloadSpeeds.removeValue(forKey: modelID)
             if let validationErrorMessage {
-                self.state = .error(message: validationErrorMessage)
+                self.modelStates[modelID] = .error(message: validationErrorMessage)
             } else if let error = moveError {
-                self.state = .error(message: error.localizedDescription)
+                self.modelStates[modelID] = .error(message: error.localizedDescription)
             } else {
-                self.checkExistingModel()
-                // Warm up engine as soon as download finishes
-                _ = await AIInferenceEngine.shared.start(modelPath: destURL.path)
+                let size = Self.fileSize(at: destURL.path) ?? model.estimatedSizeBytes
+                self.modelStates[modelID] = .ready(modelPath: destURL.path, fileSize: size)
+                if modelID == self.currentModel.id {
+                    self.syncCurrentState()
+                    // Warm up engine only if this model is still selected
+                    _ = await AIInferenceEngine.shared.start(modelPath: destURL.path)
+                    return
+                }
+            }
+            if modelID == self.currentModel.id {
+                self.syncCurrentState()
             }
         }
     }
@@ -554,17 +638,21 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         task: URLSessionTask,
         didCompleteWithError error: Error?
     ) {
-        if let error = error {
-            session.finishTasksAndInvalidate()
-            Task { @MainActor in
-                guard self.urlSession === session else { return }
-                self.activeDownloadingModel = nil
-                self.downloadTask = nil
-                self.urlSession = nil
-                let nsError = error as NSError
-                if nsError.code != NSURLErrorCancelled {
-                    self.state = .error(message: error.localizedDescription)
-                }
+        guard let error = error else { return }
+        let modelID = task.taskDescription ?? RecommendedAIModel.defaultModelID
+        session.finishTasksAndInvalidate()
+        Task { @MainActor in
+            guard let download = self.activeDownloads[modelID], download.session === session else { return }
+            self.activeDownloads.removeValue(forKey: modelID)
+            self.downloadSpeeds.removeValue(forKey: modelID)
+            let nsError = error as NSError
+            if nsError.code != NSURLErrorCancelled {
+                self.modelStates[modelID] = .error(message: error.localizedDescription)
+            } else {
+                self.modelStates[modelID] = .notDownloaded
+            }
+            if modelID == self.currentModel.id {
+                self.syncCurrentState()
             }
         }
     }
