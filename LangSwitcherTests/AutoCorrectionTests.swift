@@ -250,6 +250,31 @@ final class AutoCorrectionTests: XCTestCase {
         XCTAssertFalse(AutoCorrectionService.isSingleLetterCyrillicContextCandidate(word: "a", precedingText: "комить "))
         XCTAssertFalse(AutoCorrectionService.isSingleLetterCyrillicContextCandidate(word: "x", precedingText: "комить "))
     }
+
+    func testRetypeLearningDoesNotTriggerWithoutDeletingPreviousCorrection() {
+        let service = AutoCorrectionService(
+            settingsManager: settingsManager,
+            textConverter: textConverter
+        )
+        defer {
+            service.stop()
+            UserDictionary.shared.forget("rjvbnm")
+        }
+        UserDictionary.shared.forget("rjvbnm")
+
+        service.recordAppliedCorrection(
+            originalWord: "rjvbnm",
+            replacedWord: "комить",
+            fullExpected: "rjvbnm ",
+            fullReplacement: "комить "
+        )
+
+        // User kept "комить и пуш " and typed "rjvbnm" again later without deleting "комить":
+        // must NOT learn "rjvbnm" into UserDictionary.
+        XCTAssertFalse(service.checkAndLearnRetypedWord("rjvbnm", precedingText: "комить и пуш "))
+        XCTAssertFalse(UserDictionary.shared.contains("rjvbnm"))
+        XCTAssertNotNil(service.lastAutoCorrection)
+    }
 }
 
 final class ServiceRecoveryTests: XCTestCase {

@@ -94,6 +94,9 @@ final class AutoCorrectionService {
 
     /// The most recent auto-correction kept across keystrokes for retype learning (up to 60s).
     private(set) var lastAutoCorrection: AppliedAutoCorrection?
+    /// Tracks whether the user pressed Backspace after `lastAutoCorrection` (distinguishes
+    /// retyping after deletion from accidentally typing the same wrong-layout word again later).
+    private var didDeleteSinceLastAutoCorrection = false
 
     /// True if the event tap is currently running
     var isRunning: Bool {
@@ -945,6 +948,9 @@ final class AutoCorrectionService {
         switch keyCode {
         case 0x33: // Backspace
             accessibilityService.invalidateExtractionCache(reason: .navigationKey(keyCode: 0x33))
+            if lastAutoCorrection != nil {
+                didDeleteSinceLastAutoCorrection = true
+            }
             if flags.contains(.maskAlternate) {
                 wordBuffer = ""
                 recentTextBuffer = ""
@@ -2041,8 +2047,8 @@ final class AutoCorrectionService {
             return
         }
 
-        // Retyping after deletion: if user re-typed the original word from a recent auto-correction, learn it!
-        if checkAndLearnRetypedWord(word) {
+        // Retyping after deletion: if user deleted the corrected word and re-typed the original, learn it!
+        if checkAndLearnRetypedWord(word, precedingText: textBeforeWord) {
             return
         }
 
@@ -2320,6 +2326,7 @@ final class AutoCorrectionService {
         )
         self.pendingRevertCorrection = applied
         self.lastAutoCorrection = applied
+        self.didDeleteSinceLastAutoCorrection = false
         if !recentTextBuffer.hasSuffix(fullReplacement) {
             if recentTextBuffer.hasSuffix(fullExpected) {
                 recentTextBuffer.removeLast(fullExpected.count)
@@ -2343,6 +2350,7 @@ final class AutoCorrectionService {
         guard let pending = pendingRevertCorrection else { return false }
         pendingRevertCorrection = nil
         lastAutoCorrection = nil
+        didDeleteSinceLastAutoCorrection = false
 
         NSLog("[LangSwitcher] AutoCorrection: reverting '\(pending.replacedWord)' → '\(pending.originalWord)'")
 
@@ -2379,19 +2387,29 @@ final class AutoCorrectionService {
         return true
     }
 
-    /// Checks if the word is a retype of a recently corrected word. If so, learns it into UserDictionary and returns true.
+    /// Checks if the word is a retype of a recently corrected word after deletion.
+    /// If so, learns it into UserDictionary and returns true.
+    /// When `precedingText` is provided (live typing path), requires that the user actually
+    /// pressed Backspace and that `replacedWord` is no longer present in `precedingText`.
     @discardableResult
-    func checkAndLearnRetypedWord(_ word: String) -> Bool {
+    func checkAndLearnRetypedWord(_ word: String, precedingText: String? = nil) -> Bool {
         guard let last = lastAutoCorrection,
               Date().timeIntervalSince(last.timestamp) < 60.0,
               last.originalWord.lowercased() == word.lowercased(),
               last.originalWord.lowercased() != last.replacedWord.lowercased() else {
             return false
         }
+        if let precedingText {
+            guard didDeleteSinceLastAutoCorrection,
+                  !precedingText.lowercased().contains(last.replacedWord.lowercased()) else {
+                return false
+            }
+        }
         NSLog("[LangSwitcher] AutoCorrection: user re-typed '\(word)' (previously corrected to '\(last.replacedWord)'). Learning to UserDictionary and abstaining.")
         UserDictionary.shared.learn(word)
         lastAutoCorrection = nil
         pendingRevertCorrection = nil
+        didDeleteSinceLastAutoCorrection = false
         playFeedbackSound()
         return true
     }
