@@ -422,4 +422,24 @@ final class TextConverterTests: XCTestCase {
         XCTAssertTrue(slashResult!.text.hasPrefix("// "))
         XCTAssertTrue(slashResult!.text.contains("зробив"))
     }
+
+    func testConvertSelectedText_UserReportedSentencesAndPunctuation() {
+        SettingsManager.shared.enabledLayouts = [
+            KeyboardLayout(id: "com.apple.keylayout.ABC", localizedName: "ABC", languageCode: "en"),
+            KeyboardLayout(id: "com.apple.keylayout.RussianWin", localizedName: "Russian - PC", languageCode: "ru")
+        ]
+
+        // Full sentence reported by user (slashes '/' must become periods '.')
+        let sentence = "z gbie ckjdf/ YFxfk c ,ersa z/ Ybxtuj yt gjvtyzkjcm/"
+        XCTAssertEqual(
+            converter.convertSelectedText(sentence),
+            "я пишу слова. НАчал с букыф я. Ничего не поменялось."
+        )
+
+        // Punctuation on shared physical keys (US <-> RussianWin)
+        XCTAssertEqual(converter.convertSelectedText("ckjdf/"), "слова.")
+        XCTAssertEqual(converter.convertSelectedText("ckjdj?"), "слово,")
+        XCTAssertEqual(converter.convertSelectedText("ckjdj&"), "слово?")
+        XCTAssertEqual(converter.convertSelectedText("руддщ,"), "hello?")
+    }
 }

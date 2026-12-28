@@ -373,8 +373,28 @@ final class ThoughtRecoveryTests: XCTestCase {
     private func mixed(_ sentence: String, convert: (Int) -> Bool) -> String {
         var words = sentence.split(separator: " ").map(String.init)
         for (index, word) in words.enumerated() where word.contains(where: { !$0.isASCII }) && convert(index) {
-            words[index] = LayoutMapper.convert(text: word, from: ukrainianLayout, to: usLayout) ?? word
+            words[index] = LayoutMapper.convert(text: word, from: ukrainianLayout, to: usLayout, convertPunctuation: true) ?? word
         }
         return words.joined(separator: " ")
+    }
+
+    func testAttachedWrongLayoutPunctuationConvertsAfterWord() {
+        let ruWin = "com.apple.keylayout.RussianWin"
+        XCTAssertEqual(
+            ThoughtRecovery.decode("ckjdf/", layoutIDs: [usLayout, ruWin]).reconstructed,
+            "слова."
+        )
+        XCTAssertEqual(
+            ThoughtRecovery.decode("ckjdj?", layoutIDs: [usLayout, ruWin]).reconstructed,
+            "слово,"
+        )
+        XCTAssertEqual(
+            ThoughtRecovery.decode("ckjdj&", layoutIDs: [usLayout, ruWin]).reconstructed,
+            "слово?"
+        )
+        XCTAssertEqual(
+            ThoughtRecovery.decode("руддщ,", layoutIDs: [usLayout, ruWin]).reconstructed,
+            "hello?"
+        )
     }
 }

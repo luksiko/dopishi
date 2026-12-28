@@ -611,4 +611,15 @@ final class LayoutMapperTests: XCTestCase {
         )
         XCTAssertEqual(result, "123")
     }
+
+    func testConvertPunctuationEnabled_remapsPhysicalPunctuationKeys() {
+        let us = "com.apple.keylayout.US"
+        let ruWin = "com.apple.keylayout.RussianWin"
+        XCTAssertEqual(LayoutMapper.convert(text: "ckjdf/", from: us, to: ruWin, convertPunctuation: true), "слова.")
+        XCTAssertEqual(LayoutMapper.convert(text: "ckjdj?", from: us, to: ruWin, convertPunctuation: true), "слово,")
+        XCTAssertEqual(LayoutMapper.convert(text: "ckjdj&", from: us, to: ruWin, convertPunctuation: true), "слово?")
+        XCTAssertEqual(LayoutMapper.convert(text: "руддщ,", from: ruWin, to: us, convertPunctuation: true), "hello?")
+        XCTAssertEqual(LayoutMapper.convert(text: "ghbdtn!", from: us, to: ruWin, convertPunctuation: true), "привет!")
+        XCTAssertEqual(LayoutMapper.convert(text: "123", from: us, to: ruWin, convertPunctuation: true), "123")
+    }
 }

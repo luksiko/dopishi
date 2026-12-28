@@ -1067,6 +1067,7 @@ final class AutoCorrectionService {
         if char == ":" && settingsManager.autoCorrectionEnabled && settingsManager.autoCorrectionEmojiShortcodes {
             let context = (accessibilityService.captureCaretContext(preferCache: true)?.textBeforeCaret ?? recentTextBuffer) + ":"
             if let emojiMatch = EmojiShortcodeEngine.findColonReplacement(in: context) {
+                defer { finishBoundaryCheck() }
                 performCheckedReplacement(expected: emojiMatch.expected, replacement: emojiMatch.replacement) { [weak self] _ in
                     guard let self else { return }
                     self.playCorrectionFeedback()
@@ -1083,6 +1084,7 @@ final class AutoCorrectionService {
         if settingsManager.autoCorrectionEnabled && settingsManager.autoCorrectionSmartDashesAndEllipsis {
             let context = accessibilityService.captureCaretContext(preferCache: true)?.textBeforeCaret ?? recentTextBuffer
             if let typo = SmartPunctuationEngine.smartDashesAndEllipsis(char: char, precedingText: context) {
+                defer { finishBoundaryCheck() }
                 performCheckedReplacement(expected: typo.expected, replacement: typo.replacement) { [weak self] _ in
                     guard let self else { return }
                     self.recordAppliedCorrection(
@@ -1104,6 +1106,7 @@ final class AutoCorrectionService {
         if settingsManager.autoCorrectionEnabled && settingsManager.autoCorrectionRemoveSpaceBeforePunctuation {
             let context = accessibilityService.captureCaretContext(preferCache: true)?.textBeforeCaret ?? recentTextBuffer
             if let fix = SmartPunctuationEngine.fixSpaceBeforePunctuation(char: char, precedingText: context) {
+                defer { finishBoundaryCheck() }
                 performCheckedReplacement(expected: fix.expected, replacement: fix.replacement) { [weak self] _ in
                     guard let self else { return }
                     self.recordAppliedCorrection(
@@ -1128,6 +1131,7 @@ final class AutoCorrectionService {
 
         // Check if it's a word boundary (punctuation)
         if !char.isLetter && !char.isNumber && !isAlternativeLetterKey(char) {
+            defer { finishBoundaryCheck() }
             dismissSuggestionsOnly()
             if settingsManager.autoCorrectionEnabled {
                 triggerCheckAndCorrect(triggerChar: char)
@@ -2033,17 +2037,18 @@ final class AutoCorrectionService {
             }
         }
 
-        // Allow single-letter Latin -> Cyrillic Russian function words (и, в, с, я, к, у, о, а)
-        // ONLY when the preceding text already ends in Cyrillic (e.g. user typed "комить b пуш").
-        let isSingleLetterCyrillicContext: Bool
+        // Allow single-letter wrong-layout function words (Latin->Russian: и, в, с, я, к, у, о, а;
+        // Cyrillic->English: i, a) ONLY when preceding text already ends in the target script.
+        let isSingleLetterContext: Bool
         if word.count == 1 {
-            guard Self.isSingleLetterCyrillicContextCandidate(word: word, precedingText: textBeforeWord) else {
+            guard Self.isSingleLetterCyrillicContextCandidate(word: word, precedingText: textBeforeWord)
+                || Self.isSingleLetterLatinContextCandidate(word: word, precedingText: textBeforeWord) else {
                 return
             }
-            isSingleLetterCyrillicContext = true
+            isSingleLetterContext = true
         } else {
             guard word.count >= 2 else { return }
-            isSingleLetterCyrillicContext = false
+            isSingleLetterContext = false
         }
 
         // Veto: User Dictionary words are intentional and must never be auto-corrected or converted
@@ -2115,7 +2120,7 @@ final class AutoCorrectionService {
                 }
 
                 let sourceLangs = layouts.map(\.languageCode)
-                if isLayoutConversionValid && !isSingleLetterCyrillicContext && spellCheckService.isValidWordInAnyLanguage(word, languages: sourceLangs) {
+                if isLayoutConversionValid && !isSingleLetterContext && spellCheckService.isValidWordInAnyLanguage(word, languages: sourceLangs) {
                     let srcCode = sourceScript == "latin"
                         ? (KeyboardLayoutDetector.getCurrentLayout()?.languageCode ?? "en")
                         : "ru"
@@ -2147,8 +2152,42 @@ final class AutoCorrectionService {
                 } else {
                     convertedTrigger = triggerChar
                 }
-                let expectedText = bufferedWord + String(triggerChar)
-                let replacementText = token.prefix + convertedWord + token.punctuation + String(convertedTrigger)
+                let layouts = settingsManager.enabledLayouts
+                let targetLang = layouts.first(where: { $0.id == targetLayout })?.languageCode
+                let sourceLang = sourceLayout.flatMap { src in
+                    layouts.first(where: { $0.id == src })?.languageCode
+                } ?? (sourceScript == "latin" ? "en" : "ru")
+
+                var expectedText = bufferedWord + String(triggerChar)
+                var replacementText = token.prefix + convertedWord + token.punctuation + String(convertedTrigger)
+                var recordedOriginal = word
+                var recordedReplacement = convertedWord
+                var correctedCharCount = bufferedWord.count
+
+                if token.prefix.isEmpty,
+                   let src = sourceLayout,
+                   let tLang = targetLang,
+                   let sScript = sourceScript,
+                   let tScript = targetScript,
+                   let retro = Self.retroactiveShortPrefixCorrection(
+                       textBeforeWord: textBeforeWord,
+                       sourceLayout: src,
+                       targetLayout: targetLayout,
+                       sourceLang: sourceLang,
+                       targetLang: tLang,
+                       sourceScript: sScript,
+                       targetScript: tScript,
+                       capitalizeSentences: settingsManager.autoCorrectionCapitalizeSentences,
+                       spellCheckService: spellCheckService
+                   ) {
+                    NSLog("[LangSwitcher] AutoCorrection: retroactively converting short prefix '\(retro.originalPrefix)' → '\(retro.convertedPrefix)' alongside '\(word)' → '\(convertedWord)'")
+                    expectedText = retro.originalPrefix + " " + expectedText
+                    replacementText = retro.convertedPrefix + " " + replacementText
+                    recordedOriginal = retro.originalPrefix + " " + recordedOriginal
+                    recordedReplacement = retro.convertedPrefix + " " + recordedReplacement
+                    correctedCharCount += retro.originalPrefix.count + 1
+                }
+
                 performCheckedReplacement(expected: expectedText,
                                           replacement: replacementText) { [weak self] _ in
                     guard let self else { return }
@@ -2158,15 +2197,15 @@ final class AutoCorrectionService {
                         KeyboardLayoutDetector.switchToLayout(targetLayout)
                     }
                     self.recordAppliedCorrection(
-                        originalWord: word,
-                        replacedWord: convertedWord,
+                        originalWord: recordedOriginal,
+                        replacedWord: recordedReplacement,
                         fullExpected: expectedText,
                         fullReplacement: replacementText,
                         switchedFromLayoutID: switchLayout ? currentLayout : nil,
                         switchedToLayoutID: switchLayout ? targetLayout : nil
                     )
                     self.playCorrectionFeedback()
-                    self.settingsManager.recordAutoCorrection(charCount: bufferedWord.count)
+                    self.settingsManager.recordAutoCorrection(charCount: correctedCharCount)
                 }
                 return
             }
@@ -2481,6 +2520,10 @@ final class AutoCorrectionService {
         }
     }
 
+    func setAwaitingBoundaryCheckForTesting(_ value: Bool) {
+        awaitingBoundaryCheck = value
+    }
+
     private func finishBoundaryCheck() {
         guard awaitingBoundaryCheck else { return }
         awaitingBoundaryCheck = false
@@ -2499,7 +2542,13 @@ final class AutoCorrectionService {
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         let flags = event.flags
         guard !flags.contains(.maskCommand) && !flags.contains(.maskControl) else { return }
+        let isControlKey = keyCode == 0x33 || keyCode == 0x35 || keyCode == 0x30 || (keyCode >= 0x7B && keyCode <= 0x7E)
         if keyCode == 0x31 || keyCode == 0x24 || keyCode == 0x4C {
+            awaitingBoundaryCheck = true
+        } else if !isControlKey,
+                  let char = getCharactersFromEvent(event)?.first,
+                  (char.isPunctuation || char.isSymbol),
+                  !isAlternativeLetterKey(char) {
             awaitingBoundaryCheck = true
         }
     }
@@ -2552,15 +2601,15 @@ final class AutoCorrectionService {
             }
         }
 
-        // 3. Navigation / deletion keys (Escape, Backspace, Arrows, Tab, Enter):
-        if keyCode == 0x35 || keyCode == 0x33 || (keyCode >= 0x7B && keyCode <= 0x7E) || keyCode == 0x30 || keyCode == 0x24 || keyCode == 0x4C {
+        // 3. Navigation / deletion keys (Escape, Backspace, Arrows, Tab):
+        if keyCode == 0x35 || keyCode == 0x33 || (keyCode >= 0x7B && keyCode <= 0x7E) || keyCode == 0x30 {
             cancelActiveCorrectionAndFlush()
             return false // not consumed, let through
         }
 
         // 4. During auto-correction replacement (or synchronous boundary check handoff),
-        // buffer normal typing keys briefly (guarded by max 20 keyDowns + 350ms watchdog)
-        // so typing the next word doesn't leak into the editor or abort the previous word's fix.
+        // buffer normal typing keys — including Enter/Return so sending a message right after
+        // Space/punctuation doesn't abort the final word's auto-correction.
         if isAutoCorrectionInFlight || awaitingBoundaryCheck {
             bufferEventDuringCorrection(event)
             return true // consumed and replayed after replacement finishes
@@ -2670,7 +2719,29 @@ final class AutoCorrectionService {
                             self.finishReplacementSession(operation)
                             return
                         }
-                        guard let backspaceCount = self.accessibilityService.effectiveBackspaceCount(expected: expected, target: target) else {
+                        let backspaceCount: Int
+                        if let verifiedCount = self.accessibilityService.effectiveBackspaceCount(expected: expected, target: target) {
+                            backspaceCount = verifiedCount
+                        } else if self.accessibilityService.isElectronOrChromiumApp(pid: target.processID) {
+                            // Electron / Chromium contenteditable AXValue frequently goes stale after a Cmd+V paste.
+                            // Fall back to recentTextBuffer verification so subsequent words keep auto-correcting.
+                            let effectiveRecent = self.recentTextBuffer.hasSuffix(expected)
+                                ? self.recentTextBuffer
+                                : (self.recentTextBuffer + expected.suffix(1))
+                            guard effectiveRecent.hasSuffix(expected) else {
+                                NSLog("[LangSwitcher] performCheckedReplacement: Electron AX stale and recentTextBuffer does not match '\(expected)', aborting backspaces")
+                                self.finishReplacementSession(operation)
+                                return
+                            }
+                            let textBefore = effectiveRecent.dropLast(expected.count)
+                            if let preceding = textBefore.last, preceding.isLetter || preceding.isNumber {
+                                NSLog("[LangSwitcher] performCheckedReplacement: Electron AX stale and '\(expected)' is a tail of larger word in recentTextBuffer ('\(preceding)'), aborting backspaces")
+                                self.finishReplacementSession(operation)
+                                return
+                            }
+                            NSLog("[LangSwitcher] performCheckedReplacement: Electron AX stale after paste, using recentTextBuffer-verified backspace count (\(expected.count)) for '\(expected)'")
+                            backspaceCount = expected.count
+                        } else {
                             NSLog("[LangSwitcher] performCheckedReplacement: editor does not match '\(expected)' or trimmed word, aborting backspaces to avoid corrupting text")
                             self.finishReplacementSession(operation)
                             return
@@ -2692,9 +2763,17 @@ final class AutoCorrectionService {
 
     // MARK: - Character Extraction
 
+    struct RetroactiveShortPrefix: Equatable {
+        let originalPrefix: String
+        let convertedPrefix: String
+    }
+
     /// Single-letter Latin keys that map to high-frequency Russian 1-letter words (и, в, с, я, к, у, о, а).
     /// Excludes 'a' and 'i' (valid English 1-letter words; their Russian mappings 'ф'/'ш' are not words anyway).
     private static let singleLetterRussianKeys: Set<String> = ["b", "d", "c", "z", "r", "e", "j", "f"]
+
+    /// Single-letter Cyrillic keys that map to high-frequency English 1-letter words (i, a).
+    private static let singleLetterEnglishKeys: Set<String> = ["ш", "ф"]
 
     /// Returns true if `word` is a single Latin letter corresponding to a Russian 1-letter word
     /// AND `precedingText` ends with a Cyrillic word (ignoring trailing spaces/punctuation).
@@ -2706,6 +2785,108 @@ final class AutoCorrectionService {
             return false
         }
         return lastLetter.unicodeScalars.allSatisfy { (0x0400...0x052F).contains($0.value) }
+    }
+
+    /// Returns true if `word` is a single Cyrillic letter corresponding to an English 1-letter word
+    /// AND `precedingText` ends with a Latin word (ignoring trailing spaces/punctuation).
+    static func isSingleLetterLatinContextCandidate(word: String, precedingText: String) -> Bool {
+        guard word.count == 1, singleLetterEnglishKeys.contains(word.lowercased()) else {
+            return false
+        }
+        guard let lastLetter = precedingText.reversed().first(where: { $0.isLetter }) else {
+            return false
+        }
+        return lastLetter.unicodeScalars.allSatisfy {
+            (0x0041...0x005A).contains($0.value) || (0x0061...0x007A).contains($0.value)
+        }
+    }
+
+    /// When a word is definitively auto-corrected from `sourceLayout` to `targetLayout`,
+    /// checks if it was immediately preceded by an unconverted 1–2 letter word in the same
+    /// wrong layout (e.g. `z gbie ` -> `я пишу `, `vs gjikb ` -> `мы пошли `, `ш цфте ` -> `i want `).
+    static func retroactiveShortPrefixCorrection(
+        textBeforeWord: String,
+        sourceLayout: String,
+        targetLayout: String,
+        sourceLang: String,
+        targetLang: String,
+        sourceScript: String,
+        targetScript: String,
+        capitalizeSentences: Bool,
+        spellCheckService: SpellCheckService = .shared
+    ) -> RetroactiveShortPrefix? {
+        guard textBeforeWord.hasSuffix(" ") else { return nil }
+        let beforeSpace = textBeforeWord.dropLast()
+        guard !beforeSpace.isEmpty, beforeSpace.last?.isWhitespace == false else { return nil }
+
+        let prevWord = String(beforeSpace.reversed().prefix(while: { $0.isLetter }).reversed())
+        guard prevWord.count == 1 || prevWord.count == 2 else { return nil }
+
+        let textBeforePrev = String(beforeSpace.dropLast(prevWord.count))
+        if let charBefore = textBeforePrev.last {
+            let allowedBoundary: Bool = charBefore.isWhitespace
+                || charBefore == "(" || charBefore == "[" || charBefore == "{"
+                || charBefore == "\"" || charBefore == "«" || charBefore == "“"
+                || charBefore == "—" || charBefore == "–"
+            guard allowedBoundary else { return nil }
+        }
+
+        guard !UserDictionary.shared.contains(prevWord) else { return nil }
+        guard LanguageWordlists.writingScript(of: prevWord) == sourceScript else { return nil }
+
+        guard var convertedPrev = LayoutMapper.convert(text: prevWord, from: sourceLayout, to: targetLayout),
+              !convertedPrev.isEmpty,
+              convertedPrev != prevWord,
+              LanguageWordlists.writingScript(of: convertedPrev) == targetScript else {
+            return nil
+        }
+
+        if prevWord.count == 1 {
+            if sourceScript == "latin" && targetScript == "cyrillic" {
+                guard singleLetterRussianKeys.contains(prevWord.lowercased()) else { return nil }
+            } else if sourceScript == "cyrillic" && targetScript == "latin" {
+                guard singleLetterEnglishKeys.contains(prevWord.lowercased()) else { return nil }
+            } else {
+                return nil
+            }
+        } else {
+            let validInSpell = spellCheckService.isValidWord(convertedPrev, language: targetLang)
+            let validInWordlist = LanguageWordlists.language(forCode: targetLang).map {
+                LanguageWordlists.isDictionaryWord(convertedPrev, language: $0)
+            } ?? false
+            guard validInSpell || validInWordlist else { return nil }
+
+            if sourceScript == "cyrillic" && targetScript == "latin" {
+                guard LanguageWordlists.confirmsConversion(convertedPrev) else { return nil }
+            }
+
+            // If the 2-letter prefix is also a valid source-language word (e.g. "vs", "co"),
+            // avoid touching it when it directly follows another source-language word without
+            // a sentence boundary (e.g. "commit vs ghbdtn").
+            if spellCheckService.isValidWord(prevWord, language: sourceLang) {
+                let trimmedBeforePrev = textBeforePrev.trimmingCharacters(in: .whitespaces)
+                let startsSentenceOrLine = trimmedBeforePrev.isEmpty
+                    || textBeforePrev.hasSuffix("\n")
+                    || textBeforePrev.hasSuffix("\r")
+                    || trimmedBeforePrev.hasSuffix(".")
+                    || trimmedBeforePrev.hasSuffix("!")
+                    || trimmedBeforePrev.hasSuffix("?")
+                if !startsSentenceOrLine,
+                   let lastLetter = trimmedBeforePrev.reversed().first(where: { $0.isLetter }) {
+                    let prevContextScript = LanguageWordlists.writingScript(of: String(lastLetter))
+                    if prevContextScript == sourceScript {
+                        return nil
+                    }
+                }
+            }
+        }
+
+        if capitalizeSentences,
+           let capitalized = SmartPunctuationEngine.capitalizeAfterSentence(word: convertedPrev, precedingText: textBeforePrev) {
+            convertedPrev = capitalized
+        }
+
+        return RetroactiveShortPrefix(originalPrefix: prevWord, convertedPrefix: convertedPrev)
     }
 
     /// Extract typed characters from a CGEvent.

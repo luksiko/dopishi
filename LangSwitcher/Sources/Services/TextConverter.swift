@@ -65,14 +65,14 @@ final class TextConverter {
         } else {
             NSLog("[LangSwitcher] convertSelectedText: no target layout found different from source")
             guard let firstLayout = layouts.first else { return nil }
-            if let result = LayoutMapper.convert(text: text, from: detectedSourceID, to: firstLayout.id) {
+            if let result = LayoutMapper.convert(text: text, from: detectedSourceID, to: firstLayout.id, convertPunctuation: true) {
                 return ConversionResult(text: result, targetLayoutID: firstLayout.id, sourceLayoutID: detectedSourceID)
             }
             return nil
         }
         
         NSLog("[LangSwitcher] convertSelectedText: converting from '\(detectedSourceID)' to '\(targetLayout.id)'")
-        let result = LayoutMapper.convert(text: text, from: detectedSourceID, to: targetLayout.id)
+        let result = LayoutMapper.convert(text: text, from: detectedSourceID, to: targetLayout.id, convertPunctuation: true)
         NSLog("[LangSwitcher] convertSelectedText: result = '\(result ?? "nil")'")
         if let result = result {
             return ConversionResult(text: result, targetLayoutID: targetLayout.id, sourceLayoutID: detectedSourceID)
@@ -82,7 +82,7 @@ final class TextConverter {
     
     /// Convert text explicitly between two specified layouts
     func convertText(_ text: String, from sourceID: String, to targetID: String) -> String? {
-        return LayoutMapper.convert(text: text, from: sourceID, to: targetID)
+        return LayoutMapper.convert(text: text, from: sourceID, to: targetID, convertPunctuation: true)
     }
 
     /// Decide whether a word needs automatic correction.

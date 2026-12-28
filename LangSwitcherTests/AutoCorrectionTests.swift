@@ -242,6 +242,27 @@ final class AutoCorrectionTests: XCTestCase {
         XCTAssertEqual(LayoutMapper.convertTriggerPunctuation("\n", from: us, to: ruWin), "\n")
     }
 
+    func testEffectiveBackspaceCountHandlesUncommittedPunctuationTrigger() {
+        // Editor committed "ckjdj?" -> 6 backspaces
+        XCTAssertEqual(
+            AccessibilityService.effectiveBackspaceCount(
+                text: "ckjdj?",
+                selection: CFRange(location: 6, length: 0),
+                expected: "ckjdj?"
+            ),
+            6
+        )
+        // Editor only has "ckjdj" while "?" hasn't settled -> 5 backspaces (must not return nil)
+        XCTAssertEqual(
+            AccessibilityService.effectiveBackspaceCount(
+                text: "ckjdj",
+                selection: CFRange(location: 5, length: 0),
+                expected: "ckjdj?"
+            ),
+            5
+        )
+    }
+
     func testSingleLetterCyrillicContextCandidate() {
         XCTAssertTrue(AutoCorrectionService.isSingleLetterCyrillicContextCandidate(word: "b", precedingText: "комить "))
         XCTAssertTrue(AutoCorrectionService.isSingleLetterCyrillicContextCandidate(word: "d", precedingText: "привет, "))
@@ -249,6 +270,110 @@ final class AutoCorrectionTests: XCTestCase {
         XCTAssertFalse(AutoCorrectionService.isSingleLetterCyrillicContextCandidate(word: "b", precedingText: ""))
         XCTAssertFalse(AutoCorrectionService.isSingleLetterCyrillicContextCandidate(word: "a", precedingText: "комить "))
         XCTAssertFalse(AutoCorrectionService.isSingleLetterCyrillicContextCandidate(word: "x", precedingText: "комить "))
+    }
+
+    func testSingleLetterLatinContextCandidate() {
+        XCTAssertTrue(AutoCorrectionService.isSingleLetterLatinContextCandidate(word: "ш", precedingText: "hello "))
+        XCTAssertTrue(AutoCorrectionService.isSingleLetterLatinContextCandidate(word: "ф", precedingText: "it is "))
+        XCTAssertFalse(AutoCorrectionService.isSingleLetterLatinContextCandidate(word: "ш", precedingText: "привет "))
+        XCTAssertFalse(AutoCorrectionService.isSingleLetterLatinContextCandidate(word: "ш", precedingText: ""))
+        XCTAssertFalse(AutoCorrectionService.isSingleLetterLatinContextCandidate(word: "я", precedingText: "hello "))
+    }
+
+    func testRetroactiveShortPrefixCorrection_SingleAndTwoLetterRussian() {
+        let us = "com.apple.keylayout.ABC"
+        let ru = "com.apple.keylayout.RussianWin"
+
+        // User starts with 1-letter "z" ("я"), then types "gbie" ("пишу"):
+        let zStart = AutoCorrectionService.retroactiveShortPrefixCorrection(
+            textBeforeWord: "z ",
+            sourceLayout: us,
+            targetLayout: ru,
+            sourceLang: "en",
+            targetLang: "ru",
+            sourceScript: "latin",
+            targetScript: "cyrillic",
+            capitalizeSentences: true
+        )
+        XCTAssertEqual(zStart, .init(originalPrefix: "z", convertedPrefix: "я"))
+
+        // After sentence terminator: "Привет. z " -> "Я"
+        let zAfterSentence = AutoCorrectionService.retroactiveShortPrefixCorrection(
+            textBeforeWord: "Привет. z ",
+            sourceLayout: us,
+            targetLayout: ru,
+            sourceLang: "en",
+            targetLang: "ru",
+            sourceScript: "latin",
+            targetScript: "cyrillic",
+            capitalizeSentences: true
+        )
+        XCTAssertEqual(zAfterSentence, .init(originalPrefix: "z", convertedPrefix: "Я"))
+
+        // 2-letter ambiguous English word "vs" ("мы") at start of line:
+        let vsStart = AutoCorrectionService.retroactiveShortPrefixCorrection(
+            textBeforeWord: "vs ",
+            sourceLayout: us,
+            targetLayout: ru,
+            sourceLang: "en",
+            targetLang: "ru",
+            sourceScript: "latin",
+            targetScript: "cyrillic",
+            capitalizeSentences: true
+        )
+        XCTAssertEqual(vsStart, .init(originalPrefix: "vs", convertedPrefix: "мы"))
+
+        // 2-letter English word "vs" directly following another English word should NOT be touched:
+        let vsAfterEnglish = AutoCorrectionService.retroactiveShortPrefixCorrection(
+            textBeforeWord: "commit vs ",
+            sourceLayout: us,
+            targetLayout: ru,
+            sourceLang: "en",
+            targetLang: "ru",
+            sourceScript: "latin",
+            targetScript: "cyrillic",
+            capitalizeSentences: true
+        )
+        XCTAssertNil(vsAfterEnglish)
+
+        // 2-letter "vs" after sentence terminator following English SHOULD be converted:
+        let vsAfterSentence = AutoCorrectionService.retroactiveShortPrefixCorrection(
+            textBeforeWord: "Done. vs ",
+            sourceLayout: us,
+            targetLayout: ru,
+            sourceLang: "en",
+            targetLang: "ru",
+            sourceScript: "latin",
+            targetScript: "cyrillic",
+            capitalizeSentences: true
+        )
+        XCTAssertEqual(vsAfterSentence, .init(originalPrefix: "vs", convertedPrefix: "Мы"))
+
+        // Non-word single letter "x" ("ч") must NOT be retroactively converted:
+        let xStart = AutoCorrectionService.retroactiveShortPrefixCorrection(
+            textBeforeWord: "x ",
+            sourceLayout: us,
+            targetLayout: ru,
+            sourceLang: "en",
+            targetLang: "ru",
+            sourceScript: "latin",
+            targetScript: "cyrillic",
+            capitalizeSentences: true
+        )
+        XCTAssertNil(xStart)
+
+        // Reverse direction: Cyrillic 1-letter "ш" ("i") before wrong-layout English:
+        let iStart = AutoCorrectionService.retroactiveShortPrefixCorrection(
+            textBeforeWord: "ш ",
+            sourceLayout: ru,
+            targetLayout: us,
+            sourceLang: "ru",
+            targetLang: "en",
+            sourceScript: "cyrillic",
+            targetScript: "latin",
+            capitalizeSentences: false
+        )
+        XCTAssertEqual(iStart, .init(originalPrefix: "ш", convertedPrefix: "i"))
     }
 
     func testRetypeLearningDoesNotTriggerWithoutDeletingPreviousCorrection() {
@@ -297,6 +422,31 @@ final class AutoCorrectionTests: XCTestCase {
         }
         // Should still be safely within the limit (maxBufferedCorrectionKeyDowns = 20)
         service.cancelActiveCorrectionAndFlush()
+    }
+
+    func testEnterKeyIsBufferedDuringBoundaryCheckInsteadOfCancelling() {
+        let service = AutoCorrectionService(
+            settingsManager: settingsManager,
+            textConverter: textConverter
+        )
+        defer {
+            service.cancelActiveCorrectionAndFlush()
+            service.stop()
+        }
+
+        let source = CGEventSource(stateID: .hidSystemState)
+        guard let enterDown = CGEvent(keyboardEventSource: source, virtualKey: 0x24, keyDown: true),
+              let escDown = CGEvent(keyboardEventSource: source, virtualKey: 0x35, keyDown: true) else {
+            XCTFail("Failed to create test CGEvents")
+            return
+        }
+
+        // Simulate Space/punctuation setting awaitingBoundaryCheck before async check completes
+        service.setAwaitingBoundaryCheckForTesting(true)
+        XCTAssertTrue(service.handleEventDuringActiveCorrection(enterDown), "Enter must be buffered during in-flight correction")
+
+        // Escape must still cancel immediately and pass through
+        XCTAssertFalse(service.handleEventDuringActiveCorrection(escDown), "Escape must cancel and pass through")
     }
 }
 

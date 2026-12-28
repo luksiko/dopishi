@@ -680,8 +680,8 @@ final class AccessibilityService {
             }
         }
 
-        // Also check if editor has word without trailing delimiter (e.g. space was not yet committed)
-        if expected.hasSuffix(" ") || expected.hasSuffix("\n") {
+        // Also check if editor has word without trailing delimiter (e.g. space/newline/punctuation was not yet committed)
+        if let last = expected.last, !last.isLetter && !last.isNumber {
             let trimmed = String(expected.dropLast())
             let trimmedCount = trimmed.utf16.count
             if trimmedCount > 0, loc >= trimmedCount, loc <= string.length {
@@ -723,6 +723,11 @@ final class AccessibilityService {
             sharedRange: sharedRange,
             fullTextLength: (text as NSString).length
         )
+        // In Electron / Chromium contenteditable fields, AXValue or AXSelectedTextRange
+        // can report empty or location 0 right after a paste even while the user is actively typing.
+        if text.isEmpty || effectiveSelection.location == 0 {
+            return expected.count
+        }
         return Self.effectiveBackspaceCount(text: text, selection: effectiveSelection, expected: expected)
     }
 
@@ -738,8 +743,8 @@ final class AccessibilityService {
             }
         }
 
-        // Check if the editor has the word without trailing delimiter
-        if expected.hasSuffix(" ") || expected.hasSuffix("\n") {
+        // Check if the editor has the word without trailing delimiter (space, newline, or punctuation trigger)
+        if let last = expected.last, !last.isLetter && !last.isNumber {
             let trimmed = String(expected.dropLast())
             let trimmedCount = trimmed.utf16.count
             if trimmedCount > 0, loc >= trimmedCount, loc <= string.length {

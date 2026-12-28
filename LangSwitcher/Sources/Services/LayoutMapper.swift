@@ -6,11 +6,15 @@ import Foundation
 final class LayoutMapper {
     
     /// Convert text typed in `sourceLayout` to what it would be in `targetLayout`
-    /// by mapping each character through physical key position
+    /// by mapping each character through physical key position.
+    /// When `convertPunctuation` is true, non-letter characters that map to different
+    /// non-letter punctuation characters in the target layout (e.g. `/` → `.`, `?` → `,`,
+    /// `&` → `?`, `,` → `?`) are converted as well.
     static func convert(
         text: String,
         from sourceLayoutID: String,
-        to targetLayoutID: String
+        to targetLayoutID: String,
+        convertPunctuation: Bool = false
     ) -> String? {
         guard let reverseSource = LayoutCharacterMap.reverseCharacterMap(for: sourceLayoutID) else {
             NSLog("[LangSwitcher] LayoutMapper.convert: no characterMap for source '\(sourceLayoutID)'")
@@ -21,11 +25,6 @@ final class LayoutMapper {
             return nil
         }
         
-        // Punctuation preservation rule:
-        // If the source char is NOT a letter and the converted result is also NOT a letter,
-        // keep the original character. This handles cases like "?" -> "," where the user
-        // intentionally typed "?" and it should stay "?", not become ",".
-        // But ";" -> "ж" still converts because the target is a letter.
         let isPolishSource = sourceLayoutID.lowercased().contains("polish")
         let reverseSourceOption = LayoutCharacterMap.reverseOptionCharacterMap(for: sourceLayoutID) ?? [:]
         let targetOptionMap = LayoutCharacterMap.optionCharacterMap(for: targetLayoutID) ?? [:]
@@ -35,9 +34,7 @@ final class LayoutMapper {
         for char in text {
             if let physicalKey = reverseSource[char],
                let targetChar = targetMap[physicalKey] {
-                // Punctuation preservation: if source is non-letter and target is also non-letter,
-                // the user likely typed this punctuation intentionally — keep it as-is
-                if !char.isLetter && !targetChar.isLetter {
+                if !convertPunctuation && !char.isLetter && !targetChar.isLetter {
                     result.append(char)
                 } else {
                     result.append(targetChar)

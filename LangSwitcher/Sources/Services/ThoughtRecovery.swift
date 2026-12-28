@@ -693,7 +693,7 @@ enum ThoughtRecovery {
                letterCount >= Tuning.minLettersToChange || loneLetterEligible {
                 for source in layoutIDs {
                     for target in layoutIDs where target != source {
-                        guard let converted = LayoutMapper.convert(text: text, from: source, to: target) else { continue }
+                        guard let converted = LayoutMapper.convert(text: text, from: source, to: target, convertPunctuation: true) else { continue }
                         guard converted != text, converted.contains(where: \.isLetter) else { continue }
                         var convertedEvidence = evidence(for: converted)
 
@@ -826,16 +826,51 @@ enum ThoughtRecovery {
 
         private func classify(_ path: [GroupChoice]) -> [Span] {
             let dominant = dominantLanguage(of: path)
-            return path.map { choice in
-                Span(
+            var spans: [Span] = []
+            spans.reserveCapacity(path.count)
+            for choice in path {
+                let kind = spanKind(choice: choice, dominant: dominant)
+                var applied = choice.applied
+
+                // Convert leading punctuation attached immediately after a converted
+                // wrong-layout word (e.g. "ckjdf/" -> "слова.", "руддщ," -> "hello?").
+                if kind == .separator,
+                   let prev = spans.last,
+                   prev.kind == .wrongLayout,
+                   case let .converted(source, target) = prev.chosen.origin,
+                   let firstChar = choice.text.first,
+                   !firstChar.isWhitespace {
+                    var converted = ""
+                    var convertingLeading = true
+                    for ch in choice.text {
+                        if convertingLeading && !ch.isWhitespace {
+                            converted.append(LayoutMapper.convertTriggerPunctuation(ch, from: source, to: target))
+                        } else {
+                            convertingLeading = false
+                            converted.append(ch)
+                        }
+                    }
+                    if converted != choice.text {
+                        applied = Candidate(
+                            text: converted,
+                            origin: .converted(source: source, target: target),
+                            language: applied.language,
+                            score: applied.score,
+                            isDictionaryWord: false
+                        )
+                    }
+                }
+
+                spans.append(Span(
                     text: choice.text,
-                    kind: spanKind(choice: choice, dominant: dominant),
-                    chosen: choice.applied,
+                    kind: kind,
+                    chosen: applied,
                     candidates: choice.candidates,
                     margin: choice.margin,
                     letterCount: choice.letterCount
-                )
+                ))
             }
+            return spans
         }
 
         private func spanKind(choice: GroupChoice, dominant: LanguageWordlists.Language?) -> SpanKind {
