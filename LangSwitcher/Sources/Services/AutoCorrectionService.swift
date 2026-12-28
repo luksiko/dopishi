@@ -84,6 +84,9 @@ final class AutoCorrectionService {
     private var replacementSession = ReplacementSession()
     private var isProcessingCorrection: Bool { replacementSession.isBusy }
     private var isAutoCorrectionInFlight = false
+    /// Set synchronously in the CGEventTap when Space/Enter finishes a non-empty word,
+    /// closing the async DispatchQueue.main.async gap before triggerCheckAndCorrect sets isAutoCorrectionInFlight.
+    private var awaitingBoundaryCheck = false
     private var pendingCorrectionEvents: [CGEvent] = []
     private var correctionSafetyTimer: DispatchWorkItem?
     private var eventTap: CFMachPort?
@@ -994,6 +997,7 @@ final class AutoCorrectionService {
             return
 
         case 0x24, 0x4C: // Return/Enter or Keypad Enter
+            defer { finishBoundaryCheck() }
             accessibilityService.invalidateExtractionCache(reason: .navigationKey(keyCode: keyCode))
             recordHistorySnippetIfEligible()
             if !wordBuffer.isEmpty {
@@ -1011,6 +1015,7 @@ final class AutoCorrectionService {
             return
 
         case 0x31: // Space
+            defer { finishBoundaryCheck() }
             dismissSuggestionsOnly()
             if settingsManager.autoCorrectionEnabled && settingsManager.autoCorrectionEmojiShortcodes {
                 let context = (accessibilityService.captureCaretContext(preferCache: true)?.textBeforeCaret ?? recentTextBuffer) + " "
@@ -2476,12 +2481,36 @@ final class AutoCorrectionService {
         }
     }
 
+    private func finishBoundaryCheck() {
+        guard awaitingBoundaryCheck else { return }
+        awaitingBoundaryCheck = false
+        if !isAutoCorrectionInFlight {
+            flushPendingCorrectionEvents()
+        }
+    }
+
+    func markAwaitingBoundaryCheckIfNeeded(event: CGEvent) {
+        guard event.type == .keyDown,
+              settingsManager.autoCorrectionEnabled,
+              !settingsManager.isTemporarilyPaused,
+              !DictationService.shared.isActive,
+              !NSApp.isActive,
+              !wordBuffer.isEmpty else { return }
+        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+        let flags = event.flags
+        guard !flags.contains(.maskCommand) && !flags.contains(.maskControl) else { return }
+        if keyCode == 0x31 || keyCode == 0x24 || keyCode == 0x4C {
+            awaitingBoundaryCheck = true
+        }
+    }
+
     func finishReplacementSession(_ operation: Int, onSuccess: (() -> Void)? = nil) {
         guard replacementSession.isCurrent(operation) else { return }
         correctionSafetyTimer?.cancel()
         correctionSafetyTimer = nil
         replacementSession.finish(operation)
         isAutoCorrectionInFlight = false
+        awaitingBoundaryCheck = false
         onSuccess?()
         flushPendingCorrectionEvents()
     }
@@ -2491,6 +2520,7 @@ final class AutoCorrectionService {
         correctionSafetyTimer = nil
         replacementSession.cancel()
         isAutoCorrectionInFlight = false
+        awaitingBoundaryCheck = false
         accessibilityService.cancelPendingReplacement()
         flushPendingCorrectionEvents()
     }
@@ -2501,7 +2531,7 @@ final class AutoCorrectionService {
     /// completes so fast multi-word typing does not cancel the previous word's correction.
     /// During autocompletion pastes, typing cancels and passes through with 0ms latency.
     func handleEventDuringActiveCorrection(_ event: CGEvent) -> Bool {
-        guard isProcessingCorrection else { return false }
+        guard isProcessingCorrection || awaitingBoundaryCheck else { return false }
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         let flags = event.flags
 
@@ -2528,9 +2558,10 @@ final class AutoCorrectionService {
             return false // not consumed, let through
         }
 
-        // 4. During auto-correction replacement, buffer normal typing keys briefly (guarded by
-        // max 10 events + 350ms watchdog) so typing the next word doesn't abort the previous word's fix.
-        if isAutoCorrectionInFlight {
+        // 4. During auto-correction replacement (or synchronous boundary check handoff),
+        // buffer normal typing keys briefly (guarded by max 20 keyDowns + 350ms watchdog)
+        // so typing the next word doesn't leak into the editor or abort the previous word's fix.
+        if isAutoCorrectionInFlight || awaitingBoundaryCheck {
             bufferEventDuringCorrection(event)
             return true // consumed and replayed after replacement finishes
         }
@@ -2760,7 +2791,14 @@ private func autoCorrectionEventCallback(
         return nil
     }
 
-    if type == .keyDown { service.handleKeyEvent(event) }
+    if type == .keyDown {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                service.markAwaitingBoundaryCheckIfNeeded(event: event)
+            }
+        }
+        service.handleKeyEvent(event)
+    }
 
     // Pass the event through if not consumed
     return Unmanaged.passUnretained(event)
