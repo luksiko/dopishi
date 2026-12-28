@@ -212,6 +212,44 @@ final class AutoCorrectionTests: XCTestCase {
         XCTAssertTrue(CorrectionToken.isAlternativeLetter(",", source: "com.apple.keylayout.ABC", targets: enabled))
         XCTAssertFalse(CorrectionToken.isAlternativeLetter(",", source: "com.apple.keylayout.RussianWin", targets: enabled))
     }
+
+    func testRussianITVocabularySpellCheckAndConversion() {
+        let cases: [(input: String, expected: String)] = [
+            ("rjvbnm", "комить"),
+            ("rjvvbn", "коммит"),
+            ("rjvvbnbnm", "коммитить"),
+            ("gei", "пуш"),
+            ("geibnm", "пушить"),
+            ("vth;bnm", "мержить"),
+            ("ltgkjq", "деплой"),
+            ("ghjvgns", "промпты"),
+        ]
+        for item in cases {
+            XCTAssertTrue(textConverter.looksLikeWrongLayout(item.input), "Expected wrong layout for '\(item.input)'")
+            let result = textConverter.convertSelectedTextWithInfo(item.input)
+            XCTAssertEqual(result?.text, item.expected)
+            XCTAssertTrue(spellCheckService.isValidWord(item.expected, language: "ru"), "'\(item.expected)' should be recognized as valid Russian")
+        }
+    }
+
+    func testConvertTriggerPunctuationOnWrongLayout() {
+        let us = "com.apple.keylayout.ABC"
+        let ruWin = "com.apple.keylayout.RussianWin"
+        XCTAssertEqual(LayoutMapper.convertTriggerPunctuation("/", from: us, to: ruWin), ".")
+        XCTAssertEqual(LayoutMapper.convertTriggerPunctuation("?", from: us, to: ruWin), ",")
+        XCTAssertEqual(LayoutMapper.convertTriggerPunctuation("&", from: us, to: ruWin), "?")
+        XCTAssertEqual(LayoutMapper.convertTriggerPunctuation(" ", from: us, to: ruWin), " ")
+        XCTAssertEqual(LayoutMapper.convertTriggerPunctuation("\n", from: us, to: ruWin), "\n")
+    }
+
+    func testSingleLetterCyrillicContextCandidate() {
+        XCTAssertTrue(AutoCorrectionService.isSingleLetterCyrillicContextCandidate(word: "b", precedingText: "комить "))
+        XCTAssertTrue(AutoCorrectionService.isSingleLetterCyrillicContextCandidate(word: "d", precedingText: "привет, "))
+        XCTAssertFalse(AutoCorrectionService.isSingleLetterCyrillicContextCandidate(word: "b", precedingText: "commit "))
+        XCTAssertFalse(AutoCorrectionService.isSingleLetterCyrillicContextCandidate(word: "b", precedingText: ""))
+        XCTAssertFalse(AutoCorrectionService.isSingleLetterCyrillicContextCandidate(word: "a", precedingText: "комить "))
+        XCTAssertFalse(AutoCorrectionService.isSingleLetterCyrillicContextCandidate(word: "x", precedingText: "комить "))
+    }
 }
 
 final class ServiceRecoveryTests: XCTestCase {

@@ -66,6 +66,26 @@ final class LayoutMapper {
         NSLog("[LangSwitcher] LayoutMapper.convert: '\(text)' -> '\(result)' (unmappedLetters=\(unmappedCount))")
         return result
     }
+
+    /// Maps a trailing punctuation trigger character (e.g. `/` -> `.` or `?` -> `,` from US to RussianWin)
+    /// when a word was auto-corrected across layouts. Preserves whitespace, newlines, and non-punctuation.
+    static func convertTriggerPunctuation(
+        _ char: Character,
+        from sourceLayoutID: String,
+        to targetLayoutID: String
+    ) -> Character {
+        guard !char.isWhitespace, !char.isNewline, !char.isLetter, !char.isNumber else {
+            return char
+        }
+        guard let reverseSource = LayoutCharacterMap.reverseCharacterMap(for: sourceLayoutID),
+              let targetMap = LayoutCharacterMap.characterMap(for: targetLayoutID),
+              let physicalKey = reverseSource[char],
+              let targetChar = targetMap[physicalKey],
+              targetChar.isPunctuation else {
+            return char
+        }
+        return targetChar
+    }
     
     /// Try to detect which layout a text was likely typed in
     /// Returns the layout ID with the highest confidence

@@ -135,6 +135,75 @@ enum WhisperTranscriptCleaner {
     }
 }
 
+// MARK: - Whisper Language Policy
+
+/// Constrains Whisper auto-detection to the user's configured keyboard layout languages
+/// so small models (e.g. `whisper-base`) cannot hallucinate unrelated languages like Hebrew or Arabic.
+enum WhisperLanguagePolicy {
+    static func normalizeLanguageCode(_ code: String) -> String {
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty else { return "" }
+        let primary = trimmed
+            .split(whereSeparator: { $0 == "-" || $0 == "_" })
+            .first
+            .map(String.init) ?? trimmed
+        if primary == "ua" { return "uk" }
+        return primary
+    }
+
+    static func normalizeAllowedLanguages(_ codes: [String], maxCount: Int = 3) -> [String] {
+        var result: [String] = []
+        for raw in codes {
+            let normalized = normalizeLanguageCode(raw)
+            guard !normalized.isEmpty, !result.contains(normalized) else { continue }
+            result.append(normalized)
+            if result.count >= maxCount { break }
+        }
+        return result
+    }
+
+    static func confidenceFromAvgLogProb(_ avgLogProb: Float?) -> Float {
+        guard let avgLogProb, avgLogProb.isFinite else { return 0.0 }
+        return min(1.0, max(0.0, exp(avgLogProb)))
+    }
+
+    /// Returns true if an auto-detected Whisper transcript can be accepted immediately
+    /// without re-running constrained transcription across the user's allowed languages.
+    static func shouldAcceptAutoDetected(
+        language: String,
+        transcript: String,
+        allowedLanguages: [String],
+        quality: DictationCandidateQuality
+    ) -> Bool {
+        let allowed = normalizeAllowedLanguages(allowedLanguages)
+        guard !allowed.isEmpty else { return true }
+
+        let detected = normalizeLanguageCode(language)
+        guard allowed.contains(detected) else {
+            return false
+        }
+
+        let words = transcript
+            .components(separatedBy: CharacterSet.letters.inverted)
+            .filter { $0.count >= 2 }
+        guard !words.isEmpty else { return true }
+
+        // Reject if Whisper emitted a script that doesn't match the detected/allowed language
+        // (e.g. Hebrew/Arabic/CJK output when allowed languages are Russian/English).
+        if quality.scriptMatchRatio < 0.5 {
+            return false
+        }
+
+        // For multi-word utterances when multiple languages are enabled, re-check against
+        // other allowed languages if most words failed spell-checking (phonetic gibberish).
+        if allowed.count > 1, words.count >= 2, quality.validWordRatio < 0.5 {
+            return false
+        }
+
+        return true
+    }
+}
+
 // MARK: - Dictation Engine Mode
 
 enum DictationEngineMode: String, CaseIterable, Identifiable, Codable {
@@ -493,20 +562,131 @@ final class WhisperDictationEngine: ObservableObject {
         }
     }
 
-    /// Transcribes 16 kHz mono PCM samples using automatic language detection (handles RU, EN, and code-switching).
-    func transcribe(samples: [Float]) async -> String? {
+    /// Transcribes 16 kHz mono PCM samples constrained to `allowedLanguages` (e.g. `["ru-RU", "en-US"]` or `["ru", "en"]`).
+    /// Uses fast single-pass auto-detection when multiple languages are enabled, and automatically falls back
+    /// to constrained per-language decoding if Whisper misdetects an unconfigured language or produces wrong-script gibberish.
+    func transcribe(
+        samples: [Float],
+        allowedLanguages: [String] = []
+    ) async -> (transcript: String, localeID: String)? {
         // Require at least ~0.25s of audio to avoid empty hallucinations.
         guard samples.count >= 4_000 else { return nil }
         guard await ensureLoaded(), let pipe = whisperKit else { return nil }
 
+        let allowed = WhisperLanguagePolicy.normalizeAllowedLanguages(allowedLanguages)
+
+        // Single configured language: lock Whisper directly to it (fastest & zero misdetection).
+        if allowed.count == 1 {
+            let lang = allowed[0]
+            guard let pass = await runTranscriptionPass(pipe: pipe, samples: samples, forcedLanguage: lang) else {
+                return nil
+            }
+            let localeID = DictationCandidateSelector.localeIdentifier(forLayoutLanguageCode: lang)
+            NSLog("[LangSwitcher] WhisperDictationEngine: locked[%@] %d samples -> len=%d", lang, samples.count, pass.transcript.count)
+            return (pass.transcript, localeID)
+        }
+
+        // Fast path: auto-detect first.
+        guard let autoPass = await runTranscriptionPass(pipe: pipe, samples: samples, forcedLanguage: nil) else {
+            return nil
+        }
+
+        let detectedCode = WhisperLanguagePolicy.normalizeLanguageCode(autoPass.detectedLanguage)
+        let detectedLocale = DictationCandidateSelector.localeIdentifier(forLayoutLanguageCode: detectedCode)
+
+        if allowed.isEmpty {
+            NSLog("[LangSwitcher] WhisperDictationEngine: auto[%@] %d samples -> len=%d", detectedCode, samples.count, autoPass.transcript.count)
+            return (autoPass.transcript, detectedLocale)
+        }
+
+        let autoQuality = DictationCandidateSelector.evaluateCandidateQuality(
+            transcript: autoPass.transcript,
+            localeID: detectedLocale
+        )
+        if WhisperLanguagePolicy.shouldAcceptAutoDetected(
+            language: detectedCode,
+            transcript: autoPass.transcript,
+            allowedLanguages: allowed,
+            quality: autoQuality
+        ) {
+            NSLog(
+                "[LangSwitcher] WhisperDictationEngine: auto accepted[%@] %d samples -> len=%d (valid=%.2f, script=%.2f)",
+                detectedCode, samples.count, autoPass.transcript.count, autoQuality.validWordRatio, autoQuality.scriptMatchRatio
+            )
+            return (autoPass.transcript, detectedLocale)
+        }
+
+        NSLog(
+            "[LangSwitcher] WhisperDictationEngine: auto rejected[%@] (allowed=%@, valid=%.2f, script=%.2f); re-transcribing constrained",
+            detectedCode, allowed.joined(separator: ","), autoQuality.validWordRatio, autoQuality.scriptMatchRatio
+        )
+
+        // Fallback: decode explicitly in each allowed language and pick the highest-scoring candidate.
+        var candidates: [DictationRecognitionCandidate] = []
+        let reuseAutoCandidate = allowed.contains(detectedCode)
+        if reuseAutoCandidate {
+            candidates.append(DictationRecognitionCandidate(
+                localeID: detectedLocale,
+                transcript: autoPass.transcript,
+                averageConfidence: WhisperLanguagePolicy.confidenceFromAvgLogProb(autoPass.avgLogProb),
+                validWordRatio: autoQuality.validWordRatio,
+                validWordCount: autoQuality.validWordCount,
+                scriptMatchRatio: autoQuality.scriptMatchRatio,
+                commonWordRatio: autoQuality.commonWordRatio,
+                commonWordCount: autoQuality.commonWordCount
+            ))
+        }
+
+        for lang in allowed {
+            guard !Task.isCancelled else { return nil }
+            if reuseAutoCandidate && lang == detectedCode { continue }
+            guard let pass = await runTranscriptionPass(pipe: pipe, samples: samples, forcedLanguage: lang) else {
+                continue
+            }
+            let localeID = DictationCandidateSelector.localeIdentifier(forLayoutLanguageCode: lang)
+            let quality = DictationCandidateSelector.evaluateCandidateQuality(
+                transcript: pass.transcript,
+                localeID: localeID
+            )
+            candidates.append(DictationRecognitionCandidate(
+                localeID: localeID,
+                transcript: pass.transcript,
+                averageConfidence: WhisperLanguagePolicy.confidenceFromAvgLogProb(pass.avgLogProb),
+                validWordRatio: quality.validWordRatio,
+                validWordCount: quality.validWordCount,
+                scriptMatchRatio: quality.scriptMatchRatio,
+                commonWordRatio: quality.commonWordRatio,
+                commonWordCount: quality.commonWordCount
+            ))
+        }
+
+        guard let best = DictationCandidateSelector.pickBest(from: candidates) else {
+            return nil
+        }
+
+        let includeCommon = candidates.allSatisfy { DictationCandidateSelector.supportsFrequencyRanking(forLocaleID: $0.localeID) }
+        let summary = candidates.map { c in
+            let s = String(format: "%.2f", DictationCandidateSelector.score(for: c, includeCommonWords: includeCommon))
+            let conf = String(format: "%.2f", c.averageConfidence)
+            return "\(c.localeID):len=\(c.transcript.count),valid=\(c.validWordCount),conf=\(conf),score=\(s)"
+        }.joined(separator: " | ")
+        NSLog("[LangSwitcher] WhisperDictationEngine: constrained winner=%@ [%@]", best.localeID, summary)
+        return (best.transcript, best.localeID)
+    }
+
+    private func runTranscriptionPass(
+        pipe: WhisperKit,
+        samples: [Float],
+        forcedLanguage: String?
+    ) async -> (transcript: String, detectedLanguage: String, avgLogProb: Float?)? {
         let options = DecodingOptions(
             verbose: false,
             task: .transcribe,
-            language: nil, // Auto-detect language per utterance / code-switching
+            language: forcedLanguage,
             temperature: 0.0,
             usePrefillPrompt: true,
             usePrefillCache: true,
-            detectLanguage: true,
+            detectLanguage: forcedLanguage == nil,
             skipSpecialTokens: true,
             withoutTimestamps: true,
             suppressBlank: true
@@ -518,10 +698,22 @@ final class WhisperDictationEngine: ObservableObject {
                 .map(\.text)
                 .joined(separator: " ")
             let cleaned = WhisperTranscriptCleaner.clean(combined)
-            NSLog("[LangSwitcher] WhisperDictationEngine: transcribed %d samples -> len=%d", samples.count, cleaned.count)
-            return cleaned.isEmpty ? nil : cleaned
+            guard !cleaned.isEmpty else { return nil }
+
+            let detectedLang = forcedLanguage
+                ?? results.first(where: { !$0.language.isEmpty })?.language
+                ?? ""
+            let logProbs = results
+                .flatMap(\.segments)
+                .map(\.avgLogprob)
+                .filter(\.isFinite)
+            let meanLogProb: Float? = logProbs.isEmpty
+                ? nil
+                : (logProbs.reduce(0, +) / Float(logProbs.count))
+
+            return (cleaned, detectedLang, meanLogProb)
         } catch {
-            NSLog("[LangSwitcher] WhisperDictationEngine: transcription failed: %@", error.localizedDescription)
+            NSLog("[LangSwitcher] WhisperDictationEngine: transcription failed (lang=%@): %@", forcedLanguage ?? "auto", error.localizedDescription)
             return nil
         }
     }

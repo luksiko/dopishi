@@ -978,7 +978,15 @@ final class DictationService {
                 let text: String?
                 var detectedLocale: String?
                 if useWhisper {
-                    text = await WhisperDictationEngine.shared.transcribe(samples: samples)
+                    if let result = await WhisperDictationEngine.shared.transcribe(
+                        samples: samples,
+                        allowedLanguages: localeIDs
+                    ) {
+                        text = result.transcript
+                        detectedLocale = result.localeID
+                    } else {
+                        text = nil
+                    }
                 } else if #available(macOS 26.0, *) {
                     if let result = await SpeechAnalyzerDictationEngine.transcribe(samples16k: samples, localeIdentifiers: localeIDs) {
                         text = result.transcript

@@ -2021,7 +2021,18 @@ final class AutoCorrectionService {
             }
         }
 
-        guard word.count >= 2 else { return }
+        // Allow single-letter Latin -> Cyrillic Russian function words (и, в, с, я, к, у, о, а)
+        // ONLY when the preceding text already ends in Cyrillic (e.g. user typed "комить b пуш").
+        let isSingleLetterCyrillicContext: Bool
+        if word.count == 1 {
+            guard Self.isSingleLetterCyrillicContextCandidate(word: word, precedingText: textBeforeWord) else {
+                return
+            }
+            isSingleLetterCyrillicContext = true
+        } else {
+            guard word.count >= 2 else { return }
+            isSingleLetterCyrillicContext = false
+        }
 
         // Veto: User Dictionary words are intentional and must never be auto-corrected or converted
         if UserDictionary.shared.contains(word) {
@@ -2079,14 +2090,20 @@ final class AutoCorrectionService {
                 let targetLang = layouts.first(where: { $0.id == result.targetLayoutID })?.languageCode
 
                 if let lang = targetLang {
-                    if !spellCheckService.isValidWord(convertedWord, language: lang) {
+                    let isValidInSpellChecker = spellCheckService.isValidWord(convertedWord, language: lang)
+                    let isValidInWordlist = LanguageWordlists.language(forCode: lang).map {
+                        LanguageWordlists.isDictionaryWord(convertedWord, language: $0)
+                    } ?? false
+                    let isKnownPersonalWord = spellCheckService.matchesExpectedScript(word: convertedWord, language: lang)
+                        && (UserDictionary.shared.contains(convertedWord) || adaptiveStore.frequencyScore(for: convertedWord) > 0)
+                    if !isValidInSpellChecker && !isValidInWordlist && !isKnownPersonalWord {
                         NSLog("[LangSwitcher] AutoCorrection: '\(convertedWord)' not valid in '\(lang)', skipping layout conversion")
                         isLayoutConversionValid = false
                     }
                 }
 
                 let sourceLangs = layouts.map(\.languageCode)
-                if isLayoutConversionValid && spellCheckService.isValidWordInAnyLanguage(word, languages: sourceLangs) {
+                if isLayoutConversionValid && !isSingleLetterCyrillicContext && spellCheckService.isValidWordInAnyLanguage(word, languages: sourceLangs) {
                     let srcCode = sourceScript == "latin"
                         ? (KeyboardLayoutDetector.getCurrentLayout()?.languageCode ?? "en")
                         : "ru"
@@ -2109,10 +2126,17 @@ final class AutoCorrectionService {
             if isLayoutConversionValid {
                 NSLog("[LangSwitcher] AutoCorrection: layout converted '\(word)' → '\(convertedWord)'")
                 let currentLayout = KeyboardLayoutDetector.getCurrentLayout()?.id
+                let sourceLayout = result.sourceLayoutID ?? currentLayout
                 let targetLayout = result.targetLayoutID
                 let switchLayout = self.settingsManager.autoCorrectionSwitchLayout
+                let convertedTrigger: Character
+                if let src = sourceLayout {
+                    convertedTrigger = LayoutMapper.convertTriggerPunctuation(triggerChar, from: src, to: targetLayout)
+                } else {
+                    convertedTrigger = triggerChar
+                }
                 let expectedText = bufferedWord + String(triggerChar)
-                let replacementText = token.prefix + convertedWord + token.punctuation + String(triggerChar)
+                let replacementText = token.prefix + convertedWord + token.punctuation + String(convertedTrigger)
                 performCheckedReplacement(expected: expectedText,
                                           replacement: replacementText) { [weak self] _ in
                     guard let self else { return }
@@ -2586,6 +2610,22 @@ final class AutoCorrectionService {
     }
 
     // MARK: - Character Extraction
+
+    /// Single-letter Latin keys that map to high-frequency Russian 1-letter words (и, в, с, я, к, у, о, а).
+    /// Excludes 'a' and 'i' (valid English 1-letter words; their Russian mappings 'ф'/'ш' are not words anyway).
+    private static let singleLetterRussianKeys: Set<String> = ["b", "d", "c", "z", "r", "e", "j", "f"]
+
+    /// Returns true if `word` is a single Latin letter corresponding to a Russian 1-letter word
+    /// AND `precedingText` ends with a Cyrillic word (ignoring trailing spaces/punctuation).
+    static func isSingleLetterCyrillicContextCandidate(word: String, precedingText: String) -> Bool {
+        guard word.count == 1, singleLetterRussianKeys.contains(word.lowercased()) else {
+            return false
+        }
+        guard let lastLetter = precedingText.reversed().first(where: { $0.isLetter }) else {
+            return false
+        }
+        return lastLetter.unicodeScalars.allSatisfy { (0x0400...0x052F).contains($0.value) }
+    }
 
     /// Extract typed characters from a CGEvent.
     nonisolated private func getCharactersFromEvent(_ event: CGEvent) -> String? {

@@ -12,10 +12,17 @@ final class TextConverter {
         self.settingsManager = settingsManager
     }
     
-    /// Result of a conversion: converted text + target layout ID
+    /// Result of a conversion: converted text + target layout ID (+ optional detected source layout ID)
     struct ConversionResult {
         let text: String
         let targetLayoutID: String
+        let sourceLayoutID: String?
+
+        init(text: String, targetLayoutID: String, sourceLayoutID: String? = nil) {
+            self.text = text
+            self.targetLayoutID = targetLayoutID
+            self.sourceLayoutID = sourceLayoutID
+        }
     }
     
     /// Convert selected text from one layout to another
@@ -59,7 +66,7 @@ final class TextConverter {
             NSLog("[LangSwitcher] convertSelectedText: no target layout found different from source")
             guard let firstLayout = layouts.first else { return nil }
             if let result = LayoutMapper.convert(text: text, from: detectedSourceID, to: firstLayout.id) {
-                return ConversionResult(text: result, targetLayoutID: firstLayout.id)
+                return ConversionResult(text: result, targetLayoutID: firstLayout.id, sourceLayoutID: detectedSourceID)
             }
             return nil
         }
@@ -68,7 +75,7 @@ final class TextConverter {
         let result = LayoutMapper.convert(text: text, from: detectedSourceID, to: targetLayout.id)
         NSLog("[LangSwitcher] convertSelectedText: result = '\(result ?? "nil")'")
         if let result = result {
-            return ConversionResult(text: result, targetLayoutID: targetLayout.id)
+            return ConversionResult(text: result, targetLayoutID: targetLayout.id, sourceLayoutID: detectedSourceID)
         }
         return nil
     }

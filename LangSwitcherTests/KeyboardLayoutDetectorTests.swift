@@ -182,4 +182,28 @@ final class KeyboardLayoutDetectorTests: XCTestCase {
         let settings = SettingsManager.shared
         XCTAssertTrue(settings.autoCorrectionSwitchLayout)
     }
+
+    func testGetCurrentLayoutFromBackgroundThreadDoesNotCrash() {
+        let expectation = expectation(description: "Background getCurrentLayout returns safely")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let layout = KeyboardLayoutDetector.getCurrentLayout()
+            XCTAssertNotNil(layout)
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 5.0)
+    }
+
+    func testAccessibilityServiceConvertersRequireMainActor() {
+        // Compile-time regression guard: all three async replacement APIs must run
+        // their converter closure on @MainActor so TextConverter/TIS never run off-main.
+        let _: (AccessibilityService) -> (@MainActor (String) -> String?) async -> Bool = { service in
+            service.getAndReplaceSelectedText(with:)
+        }
+        let _: (AccessibilityService) -> (@MainActor (String) -> String?) async -> Bool = { service in
+            service.selectLineAndReplace(with:)
+        }
+        let _: (AccessibilityService) -> (@MainActor (String) -> String?) async -> Bool = { service in
+            service.selectAndReplaceLastWord(with:)
+        }
+    }
 }

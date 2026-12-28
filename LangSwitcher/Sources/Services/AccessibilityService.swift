@@ -114,7 +114,7 @@ final class AccessibilityService {
 
     /// Get selected text and replace it using clipboard-based approach.
     /// Returns false if no text was selected/copied.
-    func getAndReplaceSelectedText(with converter: (String) -> String?) async -> Bool {
+    func getAndReplaceSelectedText(with converter: @MainActor (String) -> String?) async -> Bool {
         let pasteboard = NSPasteboard.general
         let savedContents = savePasteboard()
 
@@ -132,7 +132,7 @@ final class AccessibilityService {
 
         NSLog("[LangSwitcher] getAndReplaceSelectedText: copied text (len=\(selectedText.count))")
 
-        guard let convertedText = converter(selectedText) else {
+        guard let convertedText = await converter(selectedText) else {
             NSLog("[LangSwitcher] getAndReplaceSelectedText: converter returned nil")
             restorePasteboard(savedContents)
             return false
@@ -156,7 +156,7 @@ final class AccessibilityService {
     /// Select from cursor to start of line (⌘⇧←), copy, pass to converter,
     /// paste the result back. The converter is responsible for determining
     /// which portion to convert and returning the full replacement text.
-    func selectLineAndReplace(with converter: (String) -> String?) async -> Bool {
+    func selectLineAndReplace(with converter: @MainActor (String) -> String?) async -> Bool {
         let pasteboard = NSPasteboard.general
         let savedContents = savePasteboard()
 
@@ -181,7 +181,7 @@ final class AccessibilityService {
 
         NSLog("[LangSwitcher] selectLineAndReplace: copied line (len=\(selectedText.count))")
 
-        guard let convertedText = converter(selectedText) else {
+        guard let convertedText = await converter(selectedText) else {
             NSLog("[LangSwitcher] selectLineAndReplace: converter returned nil, deselecting")
             simulateRightArrow()
             restorePasteboard(savedContents)
@@ -206,7 +206,7 @@ final class AccessibilityService {
     /// When no text is selected, select the last typed word/chunk via
     /// Option+Shift+Left (select word left), copy it, convert, paste back.
     /// This selects the word just before the cursor.
-    func selectAndReplaceLastWord(with converter: (String) -> String?) async -> Bool {
+    func selectAndReplaceLastWord(with converter: @MainActor (String) -> String?) async -> Bool {
         let pasteboard = NSPasteboard.general
         let savedContents = savePasteboard()
 
@@ -242,7 +242,7 @@ final class AccessibilityService {
 
         NSLog("[LangSwitcher] selectAndReplaceLastWord: copied word (len=\(selectedText.count))")
 
-        guard let convertedText = converter(selectedText) else {
+        guard let convertedText = await converter(selectedText) else {
             NSLog("[LangSwitcher] selectAndReplaceLastWord: converter returned nil, deselecting")
             // No conversion needed — deselect by pressing Right arrow
             simulateRightArrow()

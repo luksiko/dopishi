@@ -65,6 +65,11 @@ final class KeyboardLayoutDetector {
     
     /// Get the currently active keyboard layout
     static func getCurrentLayout() -> KeyboardLayout? {
+        if !Thread.isMainThread {
+            return DispatchQueue.main.sync {
+                getCurrentLayout()
+            }
+        }
         guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else {
             return nil
         }

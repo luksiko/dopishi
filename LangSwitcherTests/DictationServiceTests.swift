@@ -596,4 +596,81 @@ final class DictationServiceTests: XCTestCase {
         XCTAssertFalse(DictationService.shouldPlayFeedbackSound(playSounds: true, dictationPlaySounds: false))
         XCTAssertFalse(DictationService.shouldPlayFeedbackSound(playSounds: false, dictationPlaySounds: false))
     }
+
+    func testWhisperLanguagePolicyNormalizesAndDeduplicatesCodes() {
+        XCTAssertEqual(
+            WhisperLanguagePolicy.normalizeAllowedLanguages(["en-US", "ru-RU", "EN", "ua", "uk-UA"]),
+            ["en", "ru", "uk"]
+        )
+        XCTAssertEqual(
+            WhisperLanguagePolicy.normalizeAllowedLanguages(["en", "ru", "de", "fr"], maxCount: 3),
+            ["en", "ru", "de"]
+        )
+    }
+
+    func testWhisperLanguagePolicyRejectsUnconfiguredLanguageLikeHebrew() {
+        let hebrewText = "דושה זו אתם פתחותם קוגנית טיראפי."
+        let hebrewQuality = DictationCandidateSelector.evaluateCandidateQuality(
+            transcript: hebrewText,
+            localeID: "en-US"
+        )
+        XCTAssertFalse(
+            WhisperLanguagePolicy.shouldAcceptAutoDetected(
+                language: "he",
+                transcript: hebrewText,
+                allowedLanguages: ["en-US", "ru-RU"],
+                quality: hebrewQuality
+            )
+        )
+        // Even if Whisper misreported language as "ru", Hebrew script must still be rejected.
+        let hebrewAsRuQuality = DictationCandidateSelector.evaluateCandidateQuality(
+            transcript: hebrewText,
+            localeID: "ru-RU"
+        )
+        XCTAssertFalse(
+            WhisperLanguagePolicy.shouldAcceptAutoDetected(
+                language: "ru",
+                transcript: hebrewText,
+                allowedLanguages: ["en-US", "ru-RU"],
+                quality: hebrewAsRuQuality
+            )
+        )
+    }
+
+    func testWhisperLanguagePolicyAcceptsValidRussianAndRejectsPhoneticGibberish() {
+        let ruText = "Проверяй работу программы"
+        let ruQuality = DictationCandidateSelector.evaluateCandidateQuality(
+            transcript: ruText,
+            localeID: "ru-RU"
+        )
+        XCTAssertTrue(
+            WhisperLanguagePolicy.shouldAcceptAutoDetected(
+                language: "ru",
+                transcript: ruText,
+                allowedLanguages: ["en-US", "ru-RU"],
+                quality: ruQuality
+            )
+        )
+
+        let gibberish = "Dusha zo atem patkhotem kognit tirapi"
+        let enQuality = DictationCandidateSelector.evaluateCandidateQuality(
+            transcript: gibberish,
+            localeID: "en-US"
+        )
+        XCTAssertFalse(
+            WhisperLanguagePolicy.shouldAcceptAutoDetected(
+                language: "en",
+                transcript: gibberish,
+                allowedLanguages: ["en-US", "ru-RU"],
+                quality: enQuality
+            )
+        )
+    }
+
+    func testWhisperLanguagePolicyConfidenceFromAvgLogProb() {
+        XCTAssertEqual(WhisperLanguagePolicy.confidenceFromAvgLogProb(nil), 0.0, accuracy: 0.001)
+        XCTAssertEqual(WhisperLanguagePolicy.confidenceFromAvgLogProb(0.0), 1.0, accuracy: 0.001)
+        XCTAssertGreaterThan(WhisperLanguagePolicy.confidenceFromAvgLogProb(-0.15), 0.85)
+        XCTAssertLessThan(WhisperLanguagePolicy.confidenceFromAvgLogProb(-2.0), 0.15)
+    }
 }
