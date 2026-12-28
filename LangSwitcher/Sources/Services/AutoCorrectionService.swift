@@ -2425,9 +2425,18 @@ final class AutoCorrectionService {
 
     // MARK: - Input Buffering During Active Replacement
 
+    /// Maximum buffered keyDown events (each keystroke emits keyDown + keyUp).
+    static let maxBufferedCorrectionKeyDowns = 20
+
     func bufferEventDuringCorrection(_ event: CGEvent) {
-        guard pendingCorrectionEvents.count < 10 else {
-            NSLog("[LangSwitcher] AutoCorrection: pending keys buffer limit reached, cancelling correction")
+        let keyDownCount = pendingCorrectionEvents.reduce(0) { $0 + ($1.type == .keyDown ? 1 : 0) }
+        if event.type == .keyDown && keyDownCount >= Self.maxBufferedCorrectionKeyDowns {
+            NSLog("[LangSwitcher] AutoCorrection: pending keys buffer limit reached (%d keyDowns), cancelling correction", keyDownCount)
+            cancelActiveCorrectionAndFlush()
+            return
+        }
+        guard pendingCorrectionEvents.count < Self.maxBufferedCorrectionKeyDowns * 3 else {
+            NSLog("[LangSwitcher] AutoCorrection: pending events buffer limit reached (%d events), cancelling correction", pendingCorrectionEvents.count)
             cancelActiveCorrectionAndFlush()
             return
         }
@@ -2443,7 +2452,7 @@ final class AutoCorrectionService {
         let events = pendingCorrectionEvents
         pendingCorrectionEvents.removeAll()
 
-        for event in events {
+        for (index, event) in events.enumerated() {
             event.setIntegerValueField(.eventSourceUserData, value: AutoCorrectionService.syntheticEventMarker)
             event.post(tap: .cgAnnotatedSessionEventTap)
 
@@ -2452,6 +2461,17 @@ final class AutoCorrectionService {
                 let flags = event.flags
                 let characters = getCharactersFromEvent(event)
                 processKey(keyCode: keyCode, flags: flags, characters: characters)
+
+                // If replaying this key started another auto-correction replacement,
+                // keep the remaining events buffered until that replacement finishes
+                // so we never type the next word in the middle of backspaces/paste.
+                if isAutoCorrectionInFlight {
+                    let remaining = Array(events.dropFirst(index + 1))
+                    if !remaining.isEmpty {
+                        pendingCorrectionEvents.insert(contentsOf: remaining, at: 0)
+                    }
+                    return
+                }
             }
         }
     }

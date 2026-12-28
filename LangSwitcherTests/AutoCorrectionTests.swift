@@ -275,6 +275,29 @@ final class AutoCorrectionTests: XCTestCase {
         XCTAssertFalse(UserDictionary.shared.contains("rjvbnm"))
         XCTAssertNotNil(service.lastAutoCorrection)
     }
+
+    func testBufferEventDuringCorrectionAllowsMoreThanTenKeyEvents() {
+        let service = AutoCorrectionService(
+            settingsManager: settingsManager,
+            textConverter: textConverter
+        )
+        defer { service.stop() }
+
+        let source = CGEventSource(stateID: .hidSystemState)
+        guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 0x0B, keyDown: true),
+              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 0x0B, keyDown: false) else {
+            XCTFail("Failed to create test CGEvents")
+            return
+        }
+
+        // 8 full keystrokes = 16 events (previously overflowed at 10 and cancelled the correction)
+        for _ in 0..<8 {
+            service.bufferEventDuringCorrection(keyDown)
+            service.bufferEventDuringCorrection(keyUp)
+        }
+        // Should still be safely within the limit (maxBufferedCorrectionKeyDowns = 20)
+        service.cancelActiveCorrectionAndFlush()
+    }
 }
 
 final class ServiceRecoveryTests: XCTestCase {
