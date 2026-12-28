@@ -6,29 +6,43 @@
     <description>Most recent updates for Dopishi</description>
     <language>en</language>
     <item>
-      <title>Dopishi 1.5.24 (Apple Silicon)</title>
-      <pubDate>Mon, 28 Dec 2026 18:31:36 +0500</pubDate>
+      <title>Dopishi 1.5.25 (Apple Silicon)</title>
+      <pubDate>Mon, 28 Dec 2026 19:44:34 +0500</pubDate>
+      <description><![CDATA[<h2>What's New in Dopishi v1.5.25</h2>
+<ul>
+<li><strong>Fixed broken AI model downloads</strong>: Updated dead HuggingFace URLs for <code>SmolLM2 360M Instruct</code> (now <code>bartowski/SmolLM2-360M-Instruct-GGUF</code>, Q4_K_M ~258 MB) and default <code>Gemma 4 E2B</code> (fixed filename typo <code>gemma-4-E2B.i1-Q4_K_M.gguf</code>).</li>
+<li><strong>Independent background model downloads</strong>: Switching models in Settings no longer hides or interrupts an active download. Progress, speed, and Cancel are tracked per model across all views.</li>
+<li><strong>Clearer model status UI</strong>: Simplified the model picker and card with explicit status badges (<code>Active</code>, <code>Downloaded</code>, <code>%</code>, <code>Error</code>, <code>Not Downloaded</code>), inline error messages with Retry, byte progress, and a compact background-downloads strip.</li>
+<li><strong>Localization parity</strong>: Added new model download status strings across all 6 languages (<code>en</code>, <code>ru</code>, <code>uk</code>, <code>de</code>, <code>fr</code>, <code>es</code>).</li>
+</ul>]]></description>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
       <enclosure
-        url="https://github.com/luksiko/dopishi/releases/download/v1.5.24/Dopishi-1.5.24-arm64.zip"
-        sparkle:version="31"
-        sparkle:shortVersionString="1.5.24"
-        length="33202689"
+        url="https://github.com/luksiko/dopishi/releases/download/v1.5.25/Dopishi-1.5.25-arm64.zip"
+        sparkle:version="32"
+        sparkle:shortVersionString="1.5.25"
+        length="34919376"
         type="application/octet-stream"
-        sparkle:edSignature="VotgJWh41ewtTnSbDSE3LFrQpf520JhwHshjI16GiI1wOfd4oEz0OqQaHJVl6TuRmva/dRENtDE3UtjaHxkYCA==" />
+        sparkle:edSignature="GpEKY6JxGDkvQ26WfEVuxY5RzD4bGMKn5MEZfE4v4CAouSRxyHjZcRhXtvimeriObA5KNYJI4yIjmlrEtPMKBw==" />
     </item>
     <item>
-      <title>Dopishi 1.5.24</title>
-      <pubDate>Mon, 28 Dec 2026 18:31:36 +0500</pubDate>
+      <title>Dopishi 1.5.25</title>
+      <pubDate>Mon, 28 Dec 2026 19:44:34 +0500</pubDate>
+      <description><![CDATA[<h2>What's New in Dopishi v1.5.25</h2>
+<ul>
+<li><strong>Fixed broken AI model downloads</strong>: Updated dead HuggingFace URLs for <code>SmolLM2 360M Instruct</code> (now <code>bartowski/SmolLM2-360M-Instruct-GGUF</code>, Q4_K_M ~258 MB) and default <code>Gemma 4 E2B</code> (fixed filename typo <code>gemma-4-E2B.i1-Q4_K_M.gguf</code>).</li>
+<li><strong>Independent background model downloads</strong>: Switching models in Settings no longer hides or interrupts an active download. Progress, speed, and Cancel are tracked per model across all views.</li>
+<li><strong>Clearer model status UI</strong>: Simplified the model picker and card with explicit status badges (<code>Active</code>, <code>Downloaded</code>, <code>%</code>, <code>Error</code>, <code>Not Downloaded</code>), inline error messages with Retry, byte progress, and a compact background-downloads strip.</li>
+<li><strong>Localization parity</strong>: Added new model download status strings across all 6 languages (<code>en</code>, <code>ru</code>, <code>uk</code>, <code>de</code>, <code>fr</code>, <code>es</code>).</li>
+</ul>]]></description>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <enclosure
-        url="https://github.com/luksiko/dopishi/releases/download/v1.5.24/Dopishi-1.5.24-universal.zip"
-        sparkle:version="31"
-        sparkle:shortVersionString="1.5.24"
-        length="41822788"
+        url="https://github.com/luksiko/dopishi/releases/download/v1.5.25/Dopishi-1.5.25-universal.zip"
+        sparkle:version="32"
+        sparkle:shortVersionString="1.5.25"
+        length="43576106"
         type="application/octet-stream"
-        sparkle:edSignature="t48IoImRzF25KDwJu8DMKd3d5d417LgEWZe8BScOwhNLtg96ksCaAt+yQyOy6tG5pwG4xXEx/x3h5GhWCnJXAQ==" />
+        sparkle:edSignature="ULf122fk581Y1ewUUkYzzsrHYGrkCg0r0W1zoyihSu2ys5SOhZZOEW2vQwVMUffy/JtU6QaB3fVe0VJ+OO3fBA==" />
     </item>
   </channel>
 </rss>
