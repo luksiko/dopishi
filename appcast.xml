@@ -6,43 +6,63 @@
     <description>Most recent updates for Dopishi</description>
     <language>en</language>
     <item>
-      <title>Dopishi 1.5.25 (Apple Silicon)</title>
-      <pubDate>Mon, 28 Dec 2026 19:44:34 +0500</pubDate>
-      <description><![CDATA[<h2>What's New in Dopishi v1.5.25</h2>
+      <title>Dopishi 1.5.26 (Apple Silicon)</title>
+      <pubDate>Tue, 29 Dec 2026 14:31:28 +0500</pubDate>
+      <description><![CDATA[<h2>What's New in Dopishi v1.5.26</h2>
+<h3>Dictation Improvements</h3>
 <ul>
-<li><strong>Fixed broken AI model downloads</strong>: Updated dead HuggingFace URLs for <code>SmolLM2 360M Instruct</code> (now <code>bartowski/SmolLM2-360M-Instruct-GGUF</code>, Q4_K_M ~258 MB) and default <code>Gemma 4 E2B</code> (fixed filename typo <code>gemma-4-E2B.i1-Q4_K_M.gguf</code>).</li>
-<li><strong>Independent background model downloads</strong>: Switching models in Settings no longer hides or interrupts an active download. Progress, speed, and Cancel are tracked per model across all views.</li>
-<li><strong>Clearer model status UI</strong>: Simplified the model picker and card with explicit status badges (<code>Active</code>, <code>Downloaded</code>, <code>%</code>, <code>Error</code>, <code>Not Downloaded</code>), inline error messages with Retry, byte progress, and a compact background-downloads strip.</li>
-<li><strong>Localization parity</strong>: Added new model download status strings across all 6 languages (<code>en</code>, <code>ru</code>, <code>uk</code>, <code>de</code>, <code>fr</code>, <code>es</code>).</li>
+<li><strong>Local Parakeet v3 Engine</strong>: Added on-device NVIDIA Parakeet TDT 0.6B v3 speech recognition via FluidAudio (CoreML / Apple Neural Engine) with 25-language auto-detection and sub-second latency.</li>
+<li><strong>Silence &amp; Hallucination Filtering</strong>: Added RMS speech-energy gating before Whisper, Parakeet, and SpeechAnalyzer transcription and filtered common subtitle-credit silence hallucinations (Russian &amp; English).</li>
+<li><strong>Filler-Word Removal</strong>: Automatically strips standalone hesitations (<code>um</code>, <code>uh</code>, <code>эээ</code>, <code>ммм</code>, etc.) without using AI, while preserving normal words and single-character <code>а</code>.</li>
+<li><strong>Spoken Formatting</strong>: Converts spoken commands (<code>new line</code>, <code>new paragraph</code>, <code>bullet point</code>, <code>новая строка</code>, <code>новый абзац</code>, <code>пункт списка</code>) into real line breaks, paragraphs, and bullet lists.</li>
+<li><strong>Return to Original App</strong>: Automatically reactivates the app where dictation started if focus changed before pasting.</li>
+<li><strong>Recent Dictations Submenu</strong>: Keeps the last 5 dictations in the menu bar for quick one-click copying.</li>
+<li><strong>Apple Voice Isolation</strong>: Optional macOS voice-processing noise reduction (<code>setVoiceProcessingEnabled</code>) with automatic fallback.</li>
+<li><strong>Idle Model Unloading &amp; Background Preload</strong>: Configurable idle unload timer (<code>Never</code>, <code>2</code>, <code>5</code>, <code>15</code>, <code>30 min</code>) with a warning when unloading is enabled; silently preloads Parakeet/Whisper on launch when set to <code>Never</code>.</li>
+<li><strong>Hybrid Tap-or-Hold Mode &amp; Toggle Tail</strong>: Short tap latches hands-free toggle mode (with a <code>0.35s</code> trailing audio tail on stop), while holding works as push-to-talk.</li>
+</ul>
+<h3>Release Infrastructure</h3>
+<ul>
+<li>Updated release packaging and Sparkle appcast generation to include both ARM64 and Universal enclosures with Ed25519 signing.</li>
 </ul>]]></description>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
       <enclosure
-        url="https://github.com/luksiko/dopishi/releases/download/v1.5.25/Dopishi-1.5.25-arm64.zip"
-        sparkle:version="32"
-        sparkle:shortVersionString="1.5.25"
-        length="34919376"
+        url="https://github.com/luksiko/dopishi/releases/download/v1.5.26/Dopishi-1.5.26-arm64.zip"
+        sparkle:version="33"
+        sparkle:shortVersionString="1.5.26"
+        length="49060434"
         type="application/octet-stream"
-        sparkle:edSignature="GpEKY6JxGDkvQ26WfEVuxY5RzD4bGMKn5MEZfE4v4CAouSRxyHjZcRhXtvimeriObA5KNYJI4yIjmlrEtPMKBw==" />
+        sparkle:edSignature="ZF5d0mAoZfc3dde0s57i3VqBU7sblGz6E8n+m94M6bE6mJv4f/eINevpz8bk2g6EUABfuGudNcG+aqbkHZZaDw==" />
     </item>
     <item>
-      <title>Dopishi 1.5.25</title>
-      <pubDate>Mon, 28 Dec 2026 19:44:34 +0500</pubDate>
-      <description><![CDATA[<h2>What's New in Dopishi v1.5.25</h2>
+      <title>Dopishi 1.5.26</title>
+      <pubDate>Tue, 29 Dec 2026 14:31:28 +0500</pubDate>
+      <description><![CDATA[<h2>What's New in Dopishi v1.5.26</h2>
+<h3>Dictation Improvements</h3>
 <ul>
-<li><strong>Fixed broken AI model downloads</strong>: Updated dead HuggingFace URLs for <code>SmolLM2 360M Instruct</code> (now <code>bartowski/SmolLM2-360M-Instruct-GGUF</code>, Q4_K_M ~258 MB) and default <code>Gemma 4 E2B</code> (fixed filename typo <code>gemma-4-E2B.i1-Q4_K_M.gguf</code>).</li>
-<li><strong>Independent background model downloads</strong>: Switching models in Settings no longer hides or interrupts an active download. Progress, speed, and Cancel are tracked per model across all views.</li>
-<li><strong>Clearer model status UI</strong>: Simplified the model picker and card with explicit status badges (<code>Active</code>, <code>Downloaded</code>, <code>%</code>, <code>Error</code>, <code>Not Downloaded</code>), inline error messages with Retry, byte progress, and a compact background-downloads strip.</li>
-<li><strong>Localization parity</strong>: Added new model download status strings across all 6 languages (<code>en</code>, <code>ru</code>, <code>uk</code>, <code>de</code>, <code>fr</code>, <code>es</code>).</li>
+<li><strong>Local Parakeet v3 Engine</strong>: Added on-device NVIDIA Parakeet TDT 0.6B v3 speech recognition via FluidAudio (CoreML / Apple Neural Engine) with 25-language auto-detection and sub-second latency.</li>
+<li><strong>Silence &amp; Hallucination Filtering</strong>: Added RMS speech-energy gating before Whisper, Parakeet, and SpeechAnalyzer transcription and filtered common subtitle-credit silence hallucinations (Russian &amp; English).</li>
+<li><strong>Filler-Word Removal</strong>: Automatically strips standalone hesitations (<code>um</code>, <code>uh</code>, <code>эээ</code>, <code>ммм</code>, etc.) without using AI, while preserving normal words and single-character <code>а</code>.</li>
+<li><strong>Spoken Formatting</strong>: Converts spoken commands (<code>new line</code>, <code>new paragraph</code>, <code>bullet point</code>, <code>новая строка</code>, <code>новый абзац</code>, <code>пункт списка</code>) into real line breaks, paragraphs, and bullet lists.</li>
+<li><strong>Return to Original App</strong>: Automatically reactivates the app where dictation started if focus changed before pasting.</li>
+<li><strong>Recent Dictations Submenu</strong>: Keeps the last 5 dictations in the menu bar for quick one-click copying.</li>
+<li><strong>Apple Voice Isolation</strong>: Optional macOS voice-processing noise reduction (<code>setVoiceProcessingEnabled</code>) with automatic fallback.</li>
+<li><strong>Idle Model Unloading &amp; Background Preload</strong>: Configurable idle unload timer (<code>Never</code>, <code>2</code>, <code>5</code>, <code>15</code>, <code>30 min</code>) with a warning when unloading is enabled; silently preloads Parakeet/Whisper on launch when set to <code>Never</code>.</li>
+<li><strong>Hybrid Tap-or-Hold Mode &amp; Toggle Tail</strong>: Short tap latches hands-free toggle mode (with a <code>0.35s</code> trailing audio tail on stop), while holding works as push-to-talk.</li>
+</ul>
+<h3>Release Infrastructure</h3>
+<ul>
+<li>Updated release packaging and Sparkle appcast generation to include both ARM64 and Universal enclosures with Ed25519 signing.</li>
 </ul>]]></description>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <enclosure
-        url="https://github.com/luksiko/dopishi/releases/download/v1.5.25/Dopishi-1.5.25-universal.zip"
-        sparkle:version="32"
-        sparkle:shortVersionString="1.5.25"
-        length="43576106"
+        url="https://github.com/luksiko/dopishi/releases/download/v1.5.26/Dopishi-1.5.26-universal.zip"
+        sparkle:version="33"
+        sparkle:shortVersionString="1.5.26"
+        length="71025186"
         type="application/octet-stream"
-        sparkle:edSignature="ULf122fk581Y1ewUUkYzzsrHYGrkCg0r0W1zoyihSu2ys5SOhZZOEW2vQwVMUffy/JtU6QaB3fVe0VJ+OO3fBA==" />
+        sparkle:edSignature="NtUlaxSed//YDfmxgrzcQf9jPBGK0UgDh/LBzvzj5S0cACfFvKMYkjhWpeJIwcr/yAdwbBZgP/qHFCAoY5ohAQ==" />
     </item>
   </channel>
 </rss>
