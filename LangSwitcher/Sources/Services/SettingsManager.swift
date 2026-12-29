@@ -161,11 +161,47 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// Activation format for voice dictation (hold-to-talk or press-to-toggle)
+    /// Activation format for voice dictation (tap-or-hold hybrid, hold-to-talk, or press-to-toggle)
     @Published var dictationActivationMode: DictationActivationMode {
         didSet {
             defaults.set(dictationActivationMode.rawValue, forKey: Keys.dictationActivationMode)
             NotificationCenter.default.post(name: .dictationKeyChanged, object: nil)
+        }
+    }
+
+    /// When enabled, strips common hesitation filler words (e.g. "um", "uh", "эээ", "ммм") deterministically.
+    @Published var dictationRemoveFillers: Bool {
+        didSet {
+            defaults.set(dictationRemoveFillers, forKey: Keys.dictationRemoveFillers)
+        }
+    }
+
+    /// When enabled, converts spoken formatting commands ("new line", "new paragraph", "bullet point") into formatting.
+    @Published var dictationSpokenFormatting: Bool {
+        didSet {
+            defaults.set(dictationSpokenFormatting, forKey: Keys.dictationSpokenFormatting)
+        }
+    }
+
+    /// When enabled, reactivates the app that was focused when dictation started before pasting the final text.
+    @Published var dictationReturnToApp: Bool {
+        didSet {
+            defaults.set(dictationReturnToApp, forKey: Keys.dictationReturnToApp)
+        }
+    }
+
+    /// When enabled, turns on Apple voice processing on AVAudioEngine input to reduce background noise.
+    @Published var dictationVoiceIsolation: Bool {
+        didSet {
+            defaults.set(dictationVoiceIsolation, forKey: Keys.dictationVoiceIsolation)
+        }
+    }
+
+    /// Minutes of idle time before unloading local ASR models from memory. 0 = never unload.
+    @Published var dictationIdleUnloadMinutes: Int {
+        didSet {
+            defaults.set(dictationIdleUnloadMinutes, forKey: Keys.dictationIdleUnloadMinutes)
+            DictationService.shared.rescheduleIdleUnloadIfNeeded()
         }
     }
 
@@ -879,6 +915,11 @@ final class SettingsManager: ObservableObject {
         static let dictationEnabled = "dictationEnabled"
         static let dictationKey = "dictationKey"
         static let dictationActivationMode = "dictationActivationMode"
+        static let dictationRemoveFillers = "dictationRemoveFillers"
+        static let dictationSpokenFormatting = "dictationSpokenFormatting"
+        static let dictationReturnToApp = "dictationReturnToApp"
+        static let dictationVoiceIsolation = "dictationVoiceIsolation"
+        static let dictationIdleUnloadMinutes = "dictationIdleUnloadMinutes"
         static let dictationLiveTyping = "dictationLiveTyping"
         static let dictationAIPunctuation = "dictationAIPunctuation"
         static let dictationKeepInClipboard = "dictationKeepInClipboard"
@@ -986,6 +1027,12 @@ final class SettingsManager: ObservableObject {
 
         let savedDictationActivationMode = defaults.string(forKey: Keys.dictationActivationMode)
         self.dictationActivationMode = savedDictationActivationMode.flatMap { DictationActivationMode(rawValue: $0) } ?? .holdToTalk
+
+        self.dictationRemoveFillers = defaults.object(forKey: Keys.dictationRemoveFillers) as? Bool ?? true
+        self.dictationSpokenFormatting = defaults.object(forKey: Keys.dictationSpokenFormatting) as? Bool ?? true
+        self.dictationReturnToApp = defaults.object(forKey: Keys.dictationReturnToApp) as? Bool ?? true
+        self.dictationVoiceIsolation = defaults.object(forKey: Keys.dictationVoiceIsolation) as? Bool ?? false
+        self.dictationIdleUnloadMinutes = defaults.object(forKey: Keys.dictationIdleUnloadMinutes) as? Int ?? 5
 
         self.dictationLiveTyping = defaults.object(forKey: Keys.dictationLiveTyping) as? Bool ?? false
         self.dictationAIPunctuation = defaults.object(forKey: Keys.dictationAIPunctuation) as? Bool ?? true

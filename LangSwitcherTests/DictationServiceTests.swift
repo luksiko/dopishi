@@ -425,10 +425,11 @@ final class DictationServiceTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tmp) }
 
         let smallDir = tmp.appendingPathComponent("openai_whisper-small")
-        let largeDir = tmp.appendingPathComponent("openai_whisper-large-v3-v20240930")
+        let legacyLargeDir = tmp.appendingPathComponent("openai_whisper-large-v3-v20240930")
+        let turboDir = tmp.appendingPathComponent("openai_whisper-large-v3-v20240930_turbo_632MB")
         let brokenDir = tmp.appendingPathComponent("openai_whisper-large-v3-turbo")
 
-        for dir in [smallDir, largeDir] {
+        for dir in [smallDir, legacyLargeDir, turboDir] {
             for part in ["MelSpectrogram.mlmodelc", "AudioEncoder.mlmodelc", "TextDecoder.mlmodelc"] {
                 try FileManager.default.createDirectory(at: dir.appendingPathComponent(part), withIntermediateDirectories: true)
             }
@@ -441,8 +442,10 @@ final class DictationServiceTests: XCTestCase {
         XCTAssertEqual(engine.activeModelFolder?.lastPathComponent, "openai_whisper-small")
         XCTAssertEqual(engine.activeModelName, "Whisper small")
         XCTAssertNil(engine.refreshDiscoveredModel(for: .system))
+        // .whisperLarge now targets only turbo variants and ignores legacy non-turbo large-v3
         XCTAssertNotNil(engine.refreshDiscoveredModel(for: .whisperLarge))
-        XCTAssertEqual(engine.activeModelFolder?.lastPathComponent, "openai_whisper-large-v3-v20240930")
+        XCTAssertEqual(engine.activeModelFolder?.lastPathComponent, "openai_whisper-large-v3-v20240930_turbo_632MB")
+        XCTAssertEqual(engine.activeModelName, "Whisper large-v3 Turbo")
 
         // Verify nested HuggingFace download layout (`models/argmaxinc/whisperkit-coreml/<variant>`)
         let nestedBase = tmp.appendingPathComponent("models/argmaxinc/whisperkit-coreml/openai_whisper-base")
@@ -456,6 +459,36 @@ final class DictationServiceTests: XCTestCase {
         XCTAssertEqual(engine.state, .notReady)
         XCTAssertNil(engine.activeModelFolder)
         XCTAssertNil(engine.activeModelName)
+    }
+
+    func testWhisperDirectorySizeBytesAndCancelDownload() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("whisper-size-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+
+        XCTAssertEqual(WhisperDictationEngine.directorySizeBytes(at: tmp), 0)
+
+        let payload = Data(repeating: 0xAB, count: 4096)
+        try payload.write(to: tmp.appendingPathComponent("sample.bin"))
+        XCTAssertEqual(WhisperDictationEngine.directorySizeBytes(at: tmp), 4096)
+
+        let missing = tmp.appendingPathComponent("does-not-exist")
+        XCTAssertEqual(WhisperDictationEngine.directorySizeBytes(at: missing), 0)
+
+        let engine = WhisperDictationEngine(searchDirectories: [tmp])
+        engine.cancelDownload()
+        XCTAssertEqual(engine.state, .notReady)
+    }
+
+    func testParakeetEngineModeAndLocaleInference() {
+        XCTAssertTrue(DictationEngineMode.parakeetV3.isParakeet)
+        XCTAssertFalse(DictationEngineMode.parakeetV3.isWhisper)
+        XCTAssertNil(DictationEngineMode.parakeetV3.whisperVariant)
+
+        XCTAssertEqual(ParakeetDictationEngine.inferLocaleID(from: "Привет мир", allowedLanguages: ["ru-RU", "en-US"]), "ru-RU")
+        XCTAssertEqual(ParakeetDictationEngine.inferLocaleID(from: "Привіт світ", allowedLanguages: ["uk-UA"]), "uk-UA")
+        XCTAssertEqual(ParakeetDictationEngine.inferLocaleID(from: "Hello world", allowedLanguages: ["ru-RU", "en-US"]), "en-US")
+        XCTAssertEqual(ParakeetDictationEngine.inferLocaleID(from: "Hallo Welt", allowedLanguages: ["de-DE"]), "de-DE")
     }
 
     func testDictationEngineModeCodableAndDisplayNames() throws {
@@ -729,5 +762,117 @@ final class DictationServiceTests: XCTestCase {
             DictationEngineMode.defaultMode(forLayoutLanguageCodes: [], speechAnalyzerAvailable: true),
             .appleSpeechAnalyzer
         )
+    }
+
+    // MARK: - Silence Hallucination & Energy Guard Tests
+
+    func testWhisperTranscriptCleanerStripsSilenceHallucinations() {
+        XCTAssertEqual(WhisperTranscriptCleaner.clean("Субтитры сделал DimaTorzok."), "")
+        XCTAssertEqual(WhisperTranscriptCleaner.clean("Редактор субтитров А.Семкин"), "")
+        XCTAssertEqual(WhisperTranscriptCleaner.clean("Продолжение следует..."), "")
+        XCTAssertEqual(WhisperTranscriptCleaner.clean("Thank you for watching!"), "")
+        XCTAssertEqual(WhisperTranscriptCleaner.clean("Please subscribe."), "")
+        XCTAssertEqual(WhisperTranscriptCleaner.clean("Amara.org"), "")
+        XCTAssertEqual(WhisperTranscriptCleaner.clean("Привет, как твои дела?"), "Привет, как твои дела?")
+        XCTAssertEqual(WhisperTranscriptCleaner.clean("Thanks for watching this demo with me."), "Thanks for watching this demo with me.")
+    }
+
+    func testWhisperAudioAccumulatorHasSpeechEnergy() {
+        XCTAssertFalse(WhisperAudioAccumulator.hasSpeechEnergy([]))
+        let silence = Array(repeating: Float(0.0), count: 8_000)
+        XCTAssertFalse(WhisperAudioAccumulator.hasSpeechEnergy(silence))
+        let quietNoise = Array(repeating: Float(0.0005), count: 8_000)
+        XCTAssertFalse(WhisperAudioAccumulator.hasSpeechEnergy(quietNoise))
+
+        var shortUtterance = Array(repeating: Float(0.0), count: 8_000)
+        for i in 1600..<2400 {
+            shortUtterance[i] = 0.05
+        }
+        XCTAssertTrue(WhisperAudioAccumulator.hasSpeechEnergy(shortUtterance))
+    }
+
+    // MARK: - Filler Words & Spoken Formatting Tests
+
+    func testRemoveFillerWordsPreservesValidWords() {
+        XCTAssertEqual(
+            DictationTextFormatter.removeFillerWords("эээ привет ммм как дела"),
+            "привет как дела"
+        )
+        XCTAssertEqual(
+            DictationTextFormatter.removeFillerWords("um, I think, uh, this works"),
+            "I think, this works"
+        )
+        // Single "а" and words containing filler substrings must never be stripped.
+        XCTAssertEqual(
+            DictationTextFormatter.removeFillerWords("а мама купила эффект и umbrella"),
+            "а мама купила эффект и umbrella"
+        )
+    }
+
+    func testApplySpokenFormattingAndFinalizePreserveNewlines() {
+        XCTAssertEqual(
+            DictationTextFormatter.applySpokenFormatting("первая строка новая строка вторая строка"),
+            "первая строка\nвторая строка"
+        )
+        XCTAssertEqual(
+            DictationTextFormatter.finalizeTranscript(
+                "привет новый абзац как дела",
+                isNewSentence: true,
+                removeFillers: true,
+                spokenFormatting: true
+            ),
+            "Привет\n\nКак дела."
+        )
+        XCTAssertEqual(
+            DictationTextFormatter.finalizeTranscript(
+                "пункт списка молоко пункт списка хлеб",
+                isNewSentence: true,
+                removeFillers: true,
+                spokenFormatting: true
+            ),
+            "• Молоко\n• Хлеб"
+        )
+        XCTAssertEqual(
+            DictationTextFormatter.finalizeTranscript(
+                "hello new line world",
+                isNewSentence: true,
+                spokenFormatting: true
+            ),
+            "Hello\nworld."
+        )
+    }
+
+    func testPunctuationGuardPreservesNewlinesWhenOriginalHasThem() {
+        let original = "привет\n\nкак дела"
+        let candidate = "Привет,\n\nкак дела?"
+        XCTAssertEqual(
+            DictationPunctuationGuard.sanitize(original: original, candidate: candidate),
+            "Привет,\n\nкак дела?"
+        )
+    }
+
+    // MARK: - Recent Dictations Tests
+
+    @MainActor
+    func testRecentDictationsKeepsMaxFiveUniqueNewestFirst() {
+        let service = DictationService()
+        service.recordRecentDictation("   ")
+        XCTAssertTrue(service.recentDictations.isEmpty)
+
+        for i in 1...7 {
+            service.recordRecentDictation("note \(i)")
+        }
+        XCTAssertEqual(service.recentDictations, ["note 7", "note 6", "note 5", "note 4", "note 3"])
+
+        service.recordRecentDictation("note 5")
+        XCTAssertEqual(service.recentDictations, ["note 5", "note 7", "note 6", "note 4", "note 3"])
+    }
+
+    func testShouldPreloadEngineOnlyForLocalModelsWhenIdleUnloadDisabled() {
+        XCTAssertTrue(DictationService.shouldPreloadEngine(dictationEnabled: true, engineMode: .parakeetV3, idleUnloadMinutes: 0))
+        XCTAssertTrue(DictationService.shouldPreloadEngine(dictationEnabled: true, engineMode: .whisperLarge, idleUnloadMinutes: 0))
+        XCTAssertFalse(DictationService.shouldPreloadEngine(dictationEnabled: false, engineMode: .parakeetV3, idleUnloadMinutes: 0))
+        XCTAssertFalse(DictationService.shouldPreloadEngine(dictationEnabled: true, engineMode: .system, idleUnloadMinutes: 0))
+        XCTAssertFalse(DictationService.shouldPreloadEngine(dictationEnabled: true, engineMode: .parakeetV3, idleUnloadMinutes: 5))
     }
 }

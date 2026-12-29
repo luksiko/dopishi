@@ -147,6 +147,101 @@ final class HoldToTalkDetector {
     }
 }
 
+// MARK: - Tap-Or-Hold Detector
+/// Pure state detector for hybrid dictation activation:
+/// short tap latches hands-free toggle mode (next tap stops), while holding >= `holdThreshold`
+/// acts as push-to-talk (release stops immediately).
+final class TapOrHoldDetector {
+    enum Event: Equatable {
+        case none
+        case started
+        case stoppedFromHold
+        case latchedToggle
+        case stoppedFromToggle
+        case comboCancelled
+    }
+
+    var targetKey: LayoutSwitchKey = .disabled
+    var holdThreshold: TimeInterval = 0.30
+    var comboGraceDuration: TimeInterval = 0.35
+
+    private(set) var isKeyDown: Bool = false
+    private(set) var keyDownTime: TimeInterval = 0
+    private(set) var comboUsed: Bool = false
+    private(set) var isLatched: Bool = false
+
+    func reset() {
+        isKeyDown = false
+        keyDownTime = 0
+        comboUsed = false
+        isLatched = false
+    }
+
+    /// Called when any non-target key or mouse event occurs.
+    /// Returns `.comboCancelled` once if the target modifier was just pressed (shortcut combo)
+    /// while not already in a latched hands-free session.
+    func notifyOtherEventOccurred(timestamp: TimeInterval) -> Event {
+        guard isKeyDown, !comboUsed else { return .none }
+        guard timestamp - keyDownTime <= comboGraceDuration else { return .none }
+        comboUsed = true
+        return isLatched ? .none : .comboCancelled
+    }
+
+    /// Process a `flagsChanged` event for hybrid tap-or-hold activation.
+    /// Pass `isCurrentlyActive: false` when the dictation session was cancelled externally (e.g. Esc)
+    /// so any stale latch automatically resets before handling the event.
+    func handleModifierChange(
+        keyCode: UInt16,
+        flagsRaw: UInt,
+        timestamp: TimeInterval,
+        isCurrentlyActive: Bool = true
+    ) -> Event {
+        guard targetKey != .disabled,
+              targetKey != .capsLock,
+              let targetKeyCode = targetKey.keyCode else {
+            return .none
+        }
+
+        if isLatched && !isCurrentlyActive {
+            isLatched = false
+        }
+
+        if keyCode == targetKeyCode {
+            let isDown = targetKey.isPressed(flagsRaw: flagsRaw)
+
+            if isDown {
+                guard !isKeyDown else { return .none }
+                isKeyDown = true
+                keyDownTime = timestamp
+                comboUsed = false
+                return isLatched ? .none : .started
+            } else {
+                guard isKeyDown else { return .none }
+                let duration = timestamp - keyDownTime
+                let hadCombo = comboUsed
+                isKeyDown = false
+                keyDownTime = 0
+                comboUsed = false
+
+                if hadCombo {
+                    return .none
+                }
+                if isLatched {
+                    isLatched = false
+                    return .stoppedFromToggle
+                }
+                if duration < holdThreshold {
+                    isLatched = true
+                    return .latchedToggle
+                }
+                return .stoppedFromHold
+            }
+        } else {
+            return notifyOtherEventOccurred(timestamp: timestamp)
+        }
+    }
+}
+
 // MARK: - Single Key Layout Switcher
 /// Listens globally for a single key press (e.g. Right Option, Caps Lock) and triggers layout switching or push-to-talk.
 final class SingleKeyLayoutSwitcher {
@@ -156,6 +251,7 @@ final class SingleKeyLayoutSwitcher {
     private enum Mode {
         case tap
         case hold
+        case tapOrHold
     }
     
     private var mode: Mode = .tap
@@ -163,10 +259,16 @@ final class SingleKeyLayoutSwitcher {
     private var holdPressAction: SwitchAction?
     private var holdReleaseAction: SwitchAction?
     private var holdComboCancelAction: SwitchAction?
+    private var tapOrHoldIsActive: (() -> Bool)?
+    private var tapOrHoldStartAction: SwitchAction?
+    private var tapOrHoldStopHoldAction: SwitchAction?
+    private var tapOrHoldStopToggleAction: SwitchAction?
+    private var tapOrHoldComboCancelAction: SwitchAction?
     private var registeredKey: LayoutSwitchKey = .disabled
     private var isUsingEventTap: Bool = false
     let detector = SingleKeyDetector()
     let holdDetector = HoldToTalkDetector()
+    let tapOrHoldDetector = TapOrHoldDetector()
     
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -230,6 +332,37 @@ final class SingleKeyLayoutSwitcher {
         }
     }
 
+    /// Register a designated modifier key for hybrid tap-or-hold activation.
+    func registerTapOrHold(
+        key: LayoutSwitchKey,
+        isActive: @escaping () -> Bool,
+        onStart: @escaping SwitchAction,
+        onStopFromHold: @escaping SwitchAction,
+        onStopFromToggle: @escaping SwitchAction,
+        onComboCancel: @escaping SwitchAction
+    ) {
+        unregister()
+
+        guard key != .disabled, key != .capsLock else { return }
+
+        self.mode = .tapOrHold
+        self.tapOrHoldIsActive = isActive
+        self.tapOrHoldStartAction = onStart
+        self.tapOrHoldStopHoldAction = onStopFromHold
+        self.tapOrHoldStopToggleAction = onStopFromToggle
+        self.tapOrHoldComboCancelAction = onComboCancel
+        self.registeredKey = key
+        tapOrHoldDetector.targetKey = key
+
+        if installEventTap() {
+            isUsingEventTap = true
+        } else {
+            isUsingEventTap = false
+            NSLog("[LangSwitcher] SingleKeyLayoutSwitcher: CGEventTap not available for tap-or-hold mode, falling back to NSEvent monitors")
+            installNSEventMonitors()
+        }
+    }
+
     /// Upgrades from NSEvent fallback monitors to a CGEventTap once Accessibility permission is granted.
     func upgradeToEventTapIfNeeded() {
         guard !isUsingEventTap,
@@ -249,6 +382,21 @@ final class SingleKeyLayoutSwitcher {
                   let onComboCancel = holdComboCancelAction else { return }
             NSLog("[LangSwitcher] SingleKeyLayoutSwitcher: Accessibility granted, upgrading hold mode to CGEventTap for \(key.rawValue)")
             registerHold(key: key, onPress: onPress, onRelease: onRelease, onComboCancel: onComboCancel)
+        case .tapOrHold:
+            guard let isActive = tapOrHoldIsActive,
+                  let onStart = tapOrHoldStartAction,
+                  let onStopHold = tapOrHoldStopHoldAction,
+                  let onStopToggle = tapOrHoldStopToggleAction,
+                  let onComboCancel = tapOrHoldComboCancelAction else { return }
+            NSLog("[LangSwitcher] SingleKeyLayoutSwitcher: Accessibility granted, upgrading tap-or-hold mode to CGEventTap for \(key.rawValue)")
+            registerTapOrHold(
+                key: key,
+                isActive: isActive,
+                onStart: onStart,
+                onStopFromHold: onStopHold,
+                onStopFromToggle: onStopToggle,
+                onComboCancel: onComboCancel
+            )
         }
     }
     
@@ -276,12 +424,19 @@ final class SingleKeyLayoutSwitcher {
         holdPressAction = nil
         holdReleaseAction = nil
         holdComboCancelAction = nil
+        tapOrHoldIsActive = nil
+        tapOrHoldStartAction = nil
+        tapOrHoldStopHoldAction = nil
+        tapOrHoldStopToggleAction = nil
+        tapOrHoldComboCancelAction = nil
         registeredKey = .disabled
         isUsingEventTap = false
         detector.reset()
         detector.targetKey = .disabled
         holdDetector.reset()
         holdDetector.targetKey = .disabled
+        tapOrHoldDetector.reset()
+        tapOrHoldDetector.targetKey = .disabled
     }
     
     // MARK: - Event Tap
@@ -345,6 +500,13 @@ final class SingleKeyLayoutSwitcher {
                     self?.holdComboCancelAction?()
                 }
             }
+        case .tapOrHold:
+            let now = ProcessInfo.processInfo.systemUptime
+            if tapOrHoldDetector.notifyOtherEventOccurred(timestamp: now) == .comboCancelled {
+                DispatchQueue.main.async { [weak self] in
+                    self?.tapOrHoldComboCancelAction?()
+                }
+            }
         }
     }
 
@@ -363,6 +525,29 @@ final class SingleKeyLayoutSwitcher {
         case .comboCancelled:
             DispatchQueue.main.async { [weak self] in
                 self?.holdComboCancelAction?()
+            }
+        }
+    }
+
+    private func dispatchTapOrHoldEvent(_ event: TapOrHoldDetector.Event) {
+        switch event {
+        case .none, .latchedToggle:
+            break
+        case .started:
+            DispatchQueue.main.async { [weak self] in
+                self?.tapOrHoldStartAction?()
+            }
+        case .stoppedFromHold:
+            DispatchQueue.main.async { [weak self] in
+                self?.tapOrHoldStopHoldAction?()
+            }
+        case .stoppedFromToggle:
+            DispatchQueue.main.async { [weak self] in
+                self?.tapOrHoldStopToggleAction?()
+            }
+        case .comboCancelled:
+            DispatchQueue.main.async { [weak self] in
+                self?.tapOrHoldComboCancelAction?()
             }
         }
     }
@@ -420,6 +605,16 @@ final class SingleKeyLayoutSwitcher {
                     timestamp: now
                 )
                 dispatchHoldEvent(holdEvent)
+            case .tapOrHold:
+                let now = ProcessInfo.processInfo.systemUptime
+                let active = tapOrHoldIsActive?() ?? true
+                let event = tapOrHoldDetector.handleModifierChange(
+                    keyCode: keyCode,
+                    flagsRaw: flagsRaw,
+                    timestamp: now,
+                    isCurrentlyActive: active
+                )
+                dispatchTapOrHoldEvent(event)
             }
         }
         
@@ -479,6 +674,16 @@ final class SingleKeyLayoutSwitcher {
                 timestamp: now
             )
             dispatchHoldEvent(holdEvent)
+        case .tapOrHold:
+            let now = ProcessInfo.processInfo.systemUptime
+            let active = tapOrHoldIsActive?() ?? true
+            let result = tapOrHoldDetector.handleModifierChange(
+                keyCode: event.keyCode,
+                flagsRaw: event.modifierFlags.rawValue,
+                timestamp: now,
+                isCurrentlyActive: active
+            )
+            dispatchTapOrHoldEvent(result)
         }
     }
 }

@@ -7,6 +7,12 @@ project_root="$(cd -- "$script_dir/.." && pwd)"
 
 VERSION="${1:-1.4.0}"
 VERSION="${VERSION#v}"
+NOTES_FILE="${2:-${RELEASE_NOTES_FILE:-}}"
+
+if [[ -n "$NOTES_FILE" && ! -f "$NOTES_FILE" ]]; then
+    echo "Error: Release notes file not found: $NOTES_FILE" >&2
+    exit 1
+fi
 
 identity="${DOPISHI_SIGNING_IDENTITY:-${LANGSWITCHER_SIGNING_IDENTITY:-}}"
 if [[ -z "$identity" ]]; then
@@ -142,10 +148,17 @@ package_artifacts "$build_dir/Dopishi_x86_64.app" "-x86_64"
 # 4. Generate Sparkle appcast with ARM64 priority and Universal fallback
 build_number=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$built_app/Contents/Info.plist" 2>/dev/null || echo "$VERSION")
 echo "==> Generating Sparkle appcast: appcast.xml (version: $VERSION, build: $build_number)..."
-swift "$script_dir/generate-appcast.swift" "$VERSION" "$build_number" "v${VERSION}" \
-    "$project_root/Dopishi-${VERSION}-universal.zip" \
-    "$project_root/Dopishi-${VERSION}-arm64.zip" \
+appcast_args=(
+    "$VERSION" "$build_number" "v${VERSION}"
+    "$project_root/Dopishi-${VERSION}-universal.zip"
+    "$project_root/Dopishi-${VERSION}-arm64.zip"
     "$project_root/appcast.xml"
+)
+if [[ -n "$NOTES_FILE" ]]; then
+    echo "    Including release notes from: $NOTES_FILE"
+    appcast_args+=(--notes "$NOTES_FILE")
+fi
+swift "$script_dir/generate-appcast.swift" "${appcast_args[@]}"
 
 if ! grep -q 'sparkle:edSignature=' "$project_root/appcast.xml"; then
     echo "Error: appcast.xml was generated without Ed25519 signatures!" >&2

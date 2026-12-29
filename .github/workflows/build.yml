@@ -544,9 +544,16 @@ jobs:
         SPARKLE_PRIVATE_ED_KEY: ${{ secrets.SPARKLE_ED_KEY }}
       run: |
         UNIVERSAL_ZIP=$(ls flat_release/Dopishi-*-universal.zip 2>/dev/null | head -1 || true)
+        ARM64_ZIP=$(ls flat_release/Dopishi-*-arm64.zip 2>/dev/null | head -1 || true)
         if [ -n "$UNIVERSAL_ZIP" ]; then
           VERSION="${GITHUB_REF_NAME#v}"
-          swift scripts/generate-appcast.swift "$VERSION" "$GITHUB_REF_NAME" "$UNIVERSAL_ZIP" flat_release/appcast.xml
+          BUILD_NUMBER=$(unzip -p "$UNIVERSAL_ZIP" "Dopishi.app/Contents/Info.plist" 2>/dev/null | plutil -extract CFBundleVersion raw - 2>/dev/null || echo "$VERSION")
+          APPCAST_ARGS=("$VERSION" "$BUILD_NUMBER" "$GITHUB_REF_NAME" "$UNIVERSAL_ZIP")
+          if [ -n "$ARM64_ZIP" ]; then
+            APPCAST_ARGS+=("$ARM64_ZIP")
+          fi
+          APPCAST_ARGS+=("flat_release/appcast.xml")
+          swift scripts/generate-appcast.swift "${APPCAST_ARGS[@]}"
           cp flat_release/appcast.xml ./appcast.xml
         fi
 

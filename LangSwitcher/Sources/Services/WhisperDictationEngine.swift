@@ -105,12 +105,73 @@ final class WhisperAudioAccumulator: @unchecked Sendable {
         lock.unlock()
         return count
     }
+
+    /// Returns true if any 50ms window (at 16 kHz) contains enough RMS energy to represent speech.
+    static func hasSpeechEnergy(
+        _ samples: [Float],
+        minWindowRMS: Float = 0.0025,
+        windowSize: Int = 800
+    ) -> Bool {
+        guard !samples.isEmpty else { return false }
+        let step = max(1, windowSize)
+        var offset = 0
+        while offset < samples.count {
+            let end = min(offset + step, samples.count)
+            let count = end - offset
+            var sumSquares: Float = 0
+            for i in offset..<end {
+                let s = samples[i]
+                sumSquares += s * s
+            }
+            let rms = sqrt(sumSquares / Float(count))
+            if rms >= minWindowRMS {
+                return true
+            }
+            offset = end
+        }
+        return false
+    }
 }
 
 // MARK: - Whisper Transcript Cleaner
 
 enum WhisperTranscriptCleaner {
-    /// Removes non-speech markers emitted by Whisper on silence/noise (e.g. `[BLANK_AUDIO]`, `(music)`).
+    private static let silenceHallucinationPatterns: [String] = [
+        // Russian Whisper/ASR silence & subtitle credit artifacts
+        "^субтитры\\s+(?:сделал|создавал|подготовил|добавил).*$",
+        "^редактор\\s+субтитров.*$",
+        "^корректор\\s+.*$",
+        "^продолжение\\s+следует$",
+        "^спасибо\\s+за\\s+просмотр$",
+        "^подписывайтесь\\s+на\\s+канал$",
+        "^подпишитесь\\s+на\\s+канал$",
+        // English Whisper/ASR silence & subtitle credit artifacts
+        "^thank(?:s|\\s+you)\\s+for\\s+watching$",
+        "^please\\s+subscribe$",
+        "^subscribe\\s+to\\s+(?:my|the|our)\\s+channel$",
+        "^subtitles?\\s+by.*$",
+        "^captioned\\s+by.*$",
+        "^translated\\s+by.*$",
+        "^amara\\.org.*$",
+        "^music\\s+playing$"
+    ]
+
+    /// Returns true when a full transcript matches common Whisper subtitle credits / silence hallucinations.
+    static func isSilenceHallucination(_ text: String) -> Bool {
+        let trimChars = CharacterSet.whitespacesAndNewlines
+            .union(CharacterSet(charactersIn: ".,!?…:;—–-"))
+        let normalized = text.trimmingCharacters(in: trimChars).lowercased()
+        guard !normalized.isEmpty else { return true }
+        for pattern in silenceHallucinationPatterns {
+            if normalized.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Removes non-speech markers emitted by Whisper on silence/noise (e.g. `[BLANK_AUDIO]`, `(music)`),
+    /// and discards well-known full-utterance silence hallucinations.
     static func clean(_ raw: String) -> String {
         var text = raw
         // Strip bracketed or parenthesized non-speech tags that span a short phrase.
@@ -131,7 +192,11 @@ enum WhisperTranscriptCleaner {
             options: .regularExpression
         )
         text = text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isSilenceHallucination(cleaned) {
+            return ""
+        }
+        return cleaned
     }
 }
 
@@ -209,6 +274,7 @@ enum WhisperLanguagePolicy {
 enum DictationEngineMode: String, CaseIterable, Identifiable, Codable {
     case appleSpeechAnalyzer = "appleSpeechAnalyzer"
     case system = "system"
+    case parakeetV3 = "parakeetV3"
     case whisperBase = "whisperBase"
     case whisperSmall = "whisperSmall"
     case whisperLarge = "whisperLarge"
@@ -252,14 +318,16 @@ enum DictationEngineMode: String, CaseIterable, Identifiable, Codable {
 
     var whisperVariant: String? {
         switch self {
-        case .appleSpeechAnalyzer, .system: return nil
+        case .appleSpeechAnalyzer, .system, .parakeetV3: return nil
         case .whisperBase: return "openai_whisper-base"
         case .whisperSmall: return "openai_whisper-small"
-        case .whisperLarge: return "openai_whisper-large-v3-v20240930"
+        case .whisperLarge: return "openai_whisper-large-v3-v20240930_turbo_632MB"
         }
     }
 
     var isWhisper: Bool { whisperVariant != nil }
+
+    var isParakeet: Bool { self == .parakeetV3 }
 
     var isAvailableOnCurrentOS: Bool {
         if self == .appleSpeechAnalyzer {
@@ -276,6 +344,7 @@ enum DictationEngineMode: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .appleSpeechAnalyzer: return l10n.t("dictation.engine.appleSpeechAnalyzer")
         case .system: return l10n.t("dictation.engine.system")
+        case .parakeetV3: return l10n.t("dictation.engine.parakeetV3")
         case .whisperBase: return l10n.t("dictation.engine.whisperBase")
         case .whisperSmall: return l10n.t("dictation.engine.whisperSmall")
         case .whisperLarge: return l10n.t("dictation.engine.whisperLarge")
@@ -314,6 +383,7 @@ final class WhisperDictationEngine: ObservableObject {
     @Published private(set) var state: State = .notReady
     @Published private(set) var activeModelFolder: URL?
     @Published private(set) var activeModelName: String?
+    @Published private(set) var downloadingMode: DictationEngineMode?
 
     private var whisperKit: WhisperKit?
     private var loadedFolderPath: String?
@@ -327,6 +397,40 @@ final class WhisperDictationEngine: ObservableObject {
         refreshDiscoveredModel()
     }
 
+    /// True if a valid CoreML folder for `mode` exists on disk, without mutating published state.
+    func isModelDownloaded(for mode: DictationEngineMode) -> Bool {
+        guard mode.isWhisper else { return false }
+        let fm = FileManager.default
+        var found: [URL] = []
+        for root in searchRoots(for: mode) {
+            guard fm.fileExists(atPath: root.path) else { continue }
+            if Self.isValidModelFolder(root) {
+                found.append(root)
+                continue
+            }
+            guard let children = try? fm.contentsOfDirectory(
+                at: root,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+            for child in children where Self.isValidModelFolder(child) {
+                found.append(child)
+            }
+        }
+        switch mode {
+        case .whisperBase:
+            return found.contains { $0.lastPathComponent.lowercased().contains("base") }
+        case .whisperSmall:
+            return found.contains { $0.lastPathComponent.lowercased().contains("small") }
+        case .whisperLarge:
+            return found.contains {
+                let lower = $0.lastPathComponent.lowercased()
+                return lower.contains("large") && lower.contains("turbo")
+            }
+        case .appleSpeechAnalyzer, .system, .parakeetV3:
+            return false
+        }
+    }
     /// True if the currently selected Whisper model is discovered on disk (or loaded).
     var hasAvailableModel: Bool {
         let mode = SettingsManager.shared.dictationEngineMode
@@ -346,10 +450,47 @@ final class WhisperDictationEngine: ObservableObject {
         FileManager.default.fileExists(atPath: modelsDirectoryURL.path)
     }
 
+    /// Total disk usage in bytes for Dopishi's downloaded Whisper models.
+    var downloadedModelsSizeBytes: Int64 {
+        Self.directorySizeBytes(at: modelsDirectoryURL)
+    }
+
+    /// Computes total allocated/file size in bytes inside a directory URL.
+    static func directorySizeBytes(at url: URL) -> Int64 {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else { return 0 }
+        guard let enumerator = fm.enumerator(
+            at: url,
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else { return 0 }
+
+        var total: Int64 = 0
+        for case let fileURL as URL in enumerator {
+            guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true,
+                  let size = values.fileSize else { continue }
+            total += Int64(size)
+        }
+        return total
+    }
+
+    /// Cancels an active Whisper model download and refreshes discovered model state.
+    func cancelDownload() {
+        downloadTask?.cancel()
+        downloadTask = nil
+        downloadingMode = nil
+        if case .downloading = state {
+            state = .notReady
+        }
+        refreshDiscoveredModel(for: SettingsManager.shared.dictationEngineMode)
+    }
+
     /// Releases the loaded Whisper model from RAM immediately and cancels any in-flight load/download.
     func unload() {
         downloadTask?.cancel()
         downloadTask = nil
+        downloadingMode = nil
         loadTask?.cancel()
         loadTask = nil
         loadingFolderPath = nil
@@ -371,12 +512,6 @@ final class WhisperDictationEngine: ObservableObject {
         let baseRoots: [URL]
         if let custom = customSearchDirectories {
             baseRoots = custom
-        } else if mode == .whisperLarge,
-                  let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
-            baseRoots = [
-                modelsDirectoryURL,
-                appSupport.appendingPathComponent("MacWhisper/models/whisperkit/models/argmaxinc/whisperkit-coreml", isDirectory: true)
-            ]
         } else {
             baseRoots = [modelsDirectoryURL]
         }
@@ -430,8 +565,11 @@ final class WhisperDictationEngine: ObservableObject {
         case .whisperSmall:
             filtered = found.filter { $0.lastPathComponent.lowercased().contains("small") }
         case .whisperLarge:
-            filtered = found.filter { $0.lastPathComponent.lowercased().contains("large") }
-        case .appleSpeechAnalyzer, .system:
+            filtered = found.filter {
+                let lower = $0.lastPathComponent.lowercased()
+                return lower.contains("large") && lower.contains("turbo")
+            }
+        case .appleSpeechAnalyzer, .system, .parakeetV3:
             filtered = []
         }
 
@@ -474,6 +612,8 @@ final class WhisperDictationEngine: ObservableObject {
         var name = folderName
             .replacingOccurrences(of: "openai_whisper-", with: "")
             .replacingOccurrences(of: "-v20240930", with: "")
+            .replacingOccurrences(of: "_632MB", with: "")
+            .replacingOccurrences(of: "_turbo", with: " Turbo")
         if name.isEmpty { name = folderName }
         return "Whisper \(name)"
     }
@@ -517,12 +657,12 @@ final class WhisperDictationEngine: ObservableObject {
                 let config = WhisperKitConfig(
                     modelFolder: folder.path,
                     computeOptions: ModelComputeOptions(
-                        audioEncoderCompute: .cpuAndGPU,
-                        textDecoderCompute: .cpuAndGPU
+                        audioEncoderCompute: .cpuAndNeuralEngine,
+                        textDecoderCompute: .cpuAndNeuralEngine
                     ),
                     verbose: false,
                     logLevel: .error,
-                    prewarm: false,
+                    prewarm: true,
                     load: true,
                     download: false
                 )
@@ -556,12 +696,16 @@ final class WhisperDictationEngine: ObservableObject {
         let targetMode = mode ?? SettingsManager.shared.dictationEngineMode
         let variant = targetMode.whisperVariant ?? Self.defaultDownloadVariant
         guard !state.isBusy else { return }
+        downloadingMode = targetMode
         state = .downloading(progress: 0)
 
         downloadTask?.cancel()
         downloadTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            defer { self.downloadTask = nil }
+            defer {
+                self.downloadTask = nil
+                self.downloadingMode = nil
+            }
             do {
                 let fm = FileManager.default
                 try fm.createDirectory(at: self.modelsDirectoryURL, withIntermediateDirectories: true)
@@ -582,7 +726,7 @@ final class WhisperDictationEngine: ObservableObject {
                 self.activeModelName = Self.prettyModelName(folder.lastPathComponent)
                 _ = await self.ensureLoaded(mode: targetMode)
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
                 NSLog("[LangSwitcher] WhisperDictationEngine: download failed: %@", error.localizedDescription)
                 self.state = .error(message: error.localizedDescription)
             }
@@ -598,6 +742,10 @@ final class WhisperDictationEngine: ObservableObject {
     ) async -> (transcript: String, localeID: String)? {
         // Require at least ~0.25s of audio to avoid empty hallucinations.
         guard samples.count >= 4_000 else { return nil }
+        guard WhisperAudioAccumulator.hasSpeechEnergy(samples) else {
+            NSLog("[LangSwitcher] WhisperDictationEngine: skipping silent audio (%d samples)", samples.count)
+            return nil
+        }
         guard await ensureLoaded(), let pipe = whisperKit else { return nil }
 
         let allowed = WhisperLanguagePolicy.normalizeAllowedLanguages(allowedLanguages)

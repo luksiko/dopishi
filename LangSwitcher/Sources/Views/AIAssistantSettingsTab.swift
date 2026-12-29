@@ -353,6 +353,12 @@ struct AIAssistantSettingsTab: View {
 
                     // Concise RAM Recommendations Guide
                     ramRecommendationsGuide
+
+                    if let diskSummary = diskUsageSummaryText {
+                        Text(diskSummary)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .padding(.vertical, 4)
             }
@@ -841,6 +847,21 @@ struct AIAssistantSettingsTab: View {
             return String(format: "%.2f %@", mb / 1024, l10n.currentLanguage == "ru" ? "ГБ" : "GB")
         }
         return String(format: "%.0f %@", mb, l10n.currentLanguage == "ru" ? "МБ" : "MB")
+    }
+
+    private var diskUsageSummaryText: String? {
+        let llmBytes = WhisperDictationEngine.directorySizeBytes(at: modelManager.modelsDirectoryURL)
+        let whisperBytes = WhisperDictationEngine.shared.downloadedModelsSizeBytes
+        let parakeetBytes = ParakeetDictationEngine.shared.downloadedModelsSizeBytes
+        let totalBytes = llmBytes + whisperBytes + parakeetBytes
+        guard totalBytes > 0 else { return nil }
+        let summary = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
+        var parts: [String] = []
+        if llmBytes > 0 { parts.append("AI: \(ByteCountFormatter.string(fromByteCount: llmBytes, countStyle: .file))") }
+        if whisperBytes > 0 { parts.append("Whisper: \(ByteCountFormatter.string(fromByteCount: whisperBytes, countStyle: .file))") }
+        if parakeetBytes > 0 { parts.append("Parakeet: \(ByteCountFormatter.string(fromByteCount: parakeetBytes, countStyle: .file))") }
+        let detail = parts.count > 1 ? "\(summary) (\(parts.joined(separator: " · ")))" : summary
+        return String(format: l10n.t("models.diskUsage"), detail)
     }
 
     @ViewBuilder

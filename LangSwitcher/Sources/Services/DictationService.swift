@@ -6,6 +6,7 @@ import Speech
 // MARK: - Dictation Activation Mode
 
 enum DictationActivationMode: String, CaseIterable, Identifiable, Codable {
+    case tapOrHold = "tapOrHold"
     case holdToTalk = "holdToTalk"
     case toggle = "toggle"
 
@@ -14,6 +15,7 @@ enum DictationActivationMode: String, CaseIterable, Identifiable, Codable {
     @MainActor var displayName: String {
         let l10n = LocalizationManager.shared
         switch self {
+        case .tapOrHold: return l10n.t("dictation.activation.tapOrHold")
         case .holdToTalk: return l10n.t("dictation.activation.holdToTalk")
         case .toggle: return l10n.t("dictation.activation.toggle")
         }
@@ -47,9 +49,17 @@ enum DictationPunctuationGuard {
             }
         }
 
-        // Collapse accidental newlines into spaces if the user spoke a single block.
-        cleaned = cleaned.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // Preserve intentional line breaks when the original transcript contained them;
+        // otherwise collapse accidental newlines into spaces for single-block utterances.
+        if origTrimmed.contains("\n") {
+            cleaned = cleaned.replacingOccurrences(of: "[ \\t]+", with: " ", options: .regularExpression)
+            cleaned = cleaned.replacingOccurrences(of: "[ \\t]*\\n[ \\t]*", with: "\n", options: .regularExpression)
+            cleaned = cleaned.replacingOccurrences(of: "\\n{3,}", with: "\n\n", options: .regularExpression)
+            cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            cleaned = cleaned.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         guard !cleaned.isEmpty else { return nil }
 
         // Reject chatty assistant preambles if the original did not start with them.
@@ -340,12 +350,99 @@ enum DictationTextFormatter {
         return false
     }
 
-    /// Deterministic post-processing for a completed dictation transcript.
-    /// Fixes glued ASR sentence boundaries, ensures sentence-start capitalization,
-    /// and guarantees a trailing period on multi-word utterances that lack terminal punctuation.
-    static func finalizeTranscript(_ text: String, isNewSentence: Bool) -> String {
+    /// Removes common standalone Russian and English hesitation filler words without using AI.
+    /// Single-character Russian words such as "а" are intentionally never matched.
+    static func removeFillerWords(_ text: String) -> String {
+        guard !text.isEmpty else { return "" }
+        let pattern = "(?<![\\p{L}\\p{N}])(?:ээ+|эм+|мм+|аа+|хм+|um+|uh+|uhm+|erm+|hmm+)(?![\\p{L}\\p{N}])[,]?"
+        var result = text.replacingOccurrences(
+            of: pattern,
+            with: "",
+            options: [.regularExpression, .caseInsensitive]
+        )
+        // Clean up duplicate commas, spaces before punctuation, and repeated horizontal spaces.
+        result = result.replacingOccurrences(of: ",\\s*,+", with: ",", options: .regularExpression)
+        result = result.replacingOccurrences(of: "[ \\t]+([,.;:!?…])", with: "$1", options: .regularExpression)
+        result = result.replacingOccurrences(of: "[ \\t]{2,}", with: " ", options: .regularExpression)
+        result = result.replacingOccurrences(of: "^[\\s,]+", with: "", options: .regularExpression)
+        result = result.replacingOccurrences(of: "\\n[ \\t,]+", with: "\n", options: .regularExpression)
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Converts spoken formatting commands (line breaks, paragraphs, bullet points) into real formatting.
+    static func applySpokenFormatting(_ text: String) -> String {
+        guard !text.isEmpty else { return "" }
         var result = text
-            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+
+        // Paragraph breaks first so "новый абзац" is never partially matched.
+        result = result.replacingOccurrences(
+            of: "[ \\t]*(?<![\\p{L}\\p{N}])(?:новый\\s+абзац|new\\s+paragraph)(?![\\p{L}\\p{N}])[,.]?[ \\t]*",
+            with: "\n\n",
+            options: [.regularExpression, .caseInsensitive]
+        )
+        // Line breaks.
+        result = result.replacingOccurrences(
+            of: "[ \\t]*(?<![\\p{L}\\p{N}])(?:с\\s+новой\\s+строки|новая\\s+строка|перенос\\s+строки|new\\s+line|next\\s+line)(?![\\p{L}\\p{N}])[,.]?[ \\t]*",
+            with: "\n",
+            options: [.regularExpression, .caseInsensitive]
+        )
+        // Bullet list items.
+        result = result.replacingOccurrences(
+            of: "[ \\t]*(?<![\\p{L}\\p{N}])(?:пункт\\s+списка|новый\\s+пункт|bullet\\s+point|next\\s+bullet)(?![\\p{L}\\p{N}])[:,-]?[ \\t]*",
+            with: "\n• ",
+            options: [.regularExpression, .caseInsensitive]
+        )
+
+        // Normalize spaces around newlines (preserving the space after "• ") and cap blank lines.
+        result = result.replacingOccurrences(of: "[ \\t]+\\n", with: "\n", options: .regularExpression)
+        result = result.replacingOccurrences(of: "\\n[ \\t]+", with: "\n", options: .regularExpression)
+        result = result.replacingOccurrences(of: "\\n{3,}", with: "\n\n", options: .regularExpression)
+        result = result.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Capitalize the first letter right after a paragraph break or bullet marker.
+        if let regex = try? NSRegularExpression(pattern: "(?:\\n\\n|• )([\\p{Ll}])") {
+            let ns = NSMutableString(string: result)
+            let matches = regex.matches(in: result, range: NSRange(location: 0, length: ns.length))
+            for match in matches.reversed() {
+                guard match.numberOfRanges >= 2 else { continue }
+                let letterRange = match.range(at: 1)
+                let upper = ns.substring(with: letterRange).uppercased()
+                ns.replaceCharacters(in: letterRange, with: upper)
+            }
+            result = String(ns)
+        }
+
+        return result
+    }
+
+    /// Deterministic post-processing for a completed dictation transcript.
+    /// Fixes glued ASR sentence boundaries, optionally strips filler words and applies spoken formatting,
+    /// ensures sentence-start capitalization, and guarantees a trailing period on multi-word utterances.
+    static func finalizeTranscript(
+        _ text: String,
+        isNewSentence: Bool,
+        removeFillers: Bool = false,
+        spokenFormatting: Bool = false
+    ) -> String {
+        var result = text
+            .replacingOccurrences(of: "[ \\t]+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !result.isEmpty else { return "" }
+
+        if removeFillers {
+            result = removeFillerWords(result)
+            guard !result.isEmpty else { return "" }
+        }
+
+        if spokenFormatting {
+            result = applySpokenFormatting(result)
+            guard !result.isEmpty else { return "" }
+        }
+
+        result = result
+            .replacingOccurrences(of: "[ \\t]+", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "[ \\t]*\\n[ \\t]*", with: "\n", options: .regularExpression)
+            .replacingOccurrences(of: "\\n{3,}", with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !result.isEmpty else { return "" }
 
@@ -366,14 +463,27 @@ enum DictationTextFormatter {
             options: .regularExpression
         )
 
-        if isNewSentence, let first = result.first, first.isLetter && first.isLowercase {
-            result = first.uppercased() + result.dropFirst()
+        if isNewSentence {
+            // Capitalize first letter (also handles leading "• " bullet marker).
+            if result.hasPrefix("• "), result.count > 2 {
+                let idx = result.index(result.startIndex, offsetBy: 2)
+                if result[idx].isLetter && result[idx].isLowercase {
+                    result.replaceSubrange(idx...idx, with: result[idx].uppercased())
+                }
+            } else if let first = result.first, first.isLetter && first.isLowercase {
+                result = first.uppercased() + result.dropFirst()
+            }
         }
 
         let words = result
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty }
-        if words.count >= 2, let last = result.last, !terminalPunctuation.contains(last) {
+        if !result.hasSuffix("\n"),
+           !result.hasSuffix("• "),
+           !result.contains("• "),
+           words.count >= 2,
+           let last = result.last,
+           !terminalPunctuation.contains(last) {
             if last.isLetter || last.isNumber || last == "»" || last == "”" || last == "\"" || last == ")" {
                 result.append(".")
             }
@@ -496,6 +606,9 @@ enum DictationDelta {
 @MainActor
 final class DictationService {
     static let shared = DictationService()
+    static let maxRecentDictations = 5
+    static let recentDictationsChangedNotification = Notification.Name("dictationRecentDictationsChanged")
+    static let toggleStopTailDuration: TimeInterval = 0.35
 
     enum State: Equatable {
         case idle
@@ -505,7 +618,19 @@ final class DictationService {
     }
 
     private(set) var state: State = .idle
+    private(set) var recentDictations: [String] = []
     var isActive: Bool { state != .idle }
+
+    func recordRecentDictation(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        recentDictations.removeAll { $0 == trimmed }
+        recentDictations.insert(trimmed, at: 0)
+        if recentDictations.count > Self.maxRecentDictations {
+            recentDictations = Array(recentDictations.prefix(Self.maxRecentDictations))
+        }
+        NotificationCenter.default.post(name: Self.recentDictationsChangedNotification, object: nil)
+    }
 
     private final class RecognitionStream {
         let localeID: String
@@ -542,6 +667,7 @@ final class DictationService {
     private var streams: [RecognitionStream] = []
     private let whisperAccumulator = WhisperAudioAccumulator()
     private var isUsingWhisperSession = false
+    private var isUsingParakeetSession = false
     private var isUsingSpeechAnalyzerSession = false
     private var whisperTask: Task<Void, Never>?
 
@@ -561,9 +687,12 @@ final class DictationService {
     private var activeLocaleID: String = "en-US"
     private var sessionGeneration: UInt64 = 0
     private var finalizeWorkItem: DispatchWorkItem?
+    private var stopTailWorkItem: DispatchWorkItem?
+    private var idleUnloadWorkItem: DispatchWorkItem?
     private var polishTask: Task<Void, Never>?
     private var polishTimeoutWorkItem: DispatchWorkItem?
     private var pendingAccessibilityService: AccessibilityService?
+    private var startingApplication: NSRunningApplication?
 
     private let overlayPanel = DictationOverlayPanel()
 
@@ -576,7 +705,7 @@ final class DictationService {
         case .starting:
             cancel()
         case .listening:
-            stopAndInsert(accessibilityService: accessibilityService)
+            stopAndInsert(accessibilityService: accessibilityService, withTail: true)
         case .finalizing:
             break
         }
@@ -587,14 +716,70 @@ final class DictationService {
         start(accessibilityService: accessibilityService)
     }
 
-    func stopDictation(accessibilityService: AccessibilityService) {
+    func stopDictation(accessibilityService: AccessibilityService, withTail: Bool = false) {
         switch state {
         case .starting:
             cancel()
         case .listening:
-            stopAndInsert(accessibilityService: accessibilityService)
+            stopAndInsert(accessibilityService: accessibilityService, withTail: withTail)
         case .idle, .finalizing:
             break
+        }
+    }
+
+    /// Schedules or cancels unloading local ASR models after `dictationIdleUnloadMinutes` of inactivity.
+    func rescheduleIdleUnloadIfNeeded() {
+        idleUnloadWorkItem?.cancel()
+        idleUnloadWorkItem = nil
+        guard state == .idle else { return }
+        let minutes = SettingsManager.shared.dictationIdleUnloadMinutes
+        guard minutes > 0 else { return }
+
+        let workItem = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.state == .idle else { return }
+                self.idleUnloadWorkItem = nil
+                ParakeetDictationEngine.shared.unload()
+                WhisperDictationEngine.shared.unload()
+                NSLog("[LangSwitcher] Dictation: unloaded local ASR models after %dm idle", minutes)
+            }
+        }
+        idleUnloadWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + TimeInterval(minutes) * 60.0, execute: workItem)
+    }
+
+    /// Returns true when the selected local ASR engine should be preloaded silently on app launch.
+    static func shouldPreloadEngine(
+        dictationEnabled: Bool,
+        engineMode: DictationEngineMode,
+        idleUnloadMinutes: Int
+    ) -> Bool {
+        dictationEnabled &&
+            (engineMode.isParakeet || engineMode.isWhisper) &&
+            idleUnloadMinutes == 0
+    }
+
+    /// Silently preloads the selected local ASR model in the background on launch so the first
+    /// dictation is instant when idle unloading is disabled (`Never`).
+    func preloadSelectedEngineIfNeeded() {
+        let settings = SettingsManager.shared
+        guard Self.shouldPreloadEngine(
+            dictationEnabled: settings.dictationEnabled,
+            engineMode: settings.dictationEngineMode,
+            idleUnloadMinutes: settings.dictationIdleUnloadMinutes
+        ) else {
+            return
+        }
+
+        let mode = settings.dictationEngineMode
+        Task { @MainActor in
+            if mode.isParakeet, ParakeetDictationEngine.shared.hasAvailableModel {
+                NSLog("[LangSwitcher] Dictation: preloading Parakeet v3 in background")
+                _ = await ParakeetDictationEngine.shared.ensureLoaded()
+            } else if mode.isWhisper, WhisperDictationEngine.shared.hasAvailableModel {
+                NSLog("[LangSwitcher] Dictation: preloading Whisper (%@) in background", mode.rawValue)
+                _ = await WhisperDictationEngine.shared.ensureLoaded(mode: mode)
+            }
         }
     }
 
@@ -626,6 +811,8 @@ final class DictationService {
         sessionGeneration &+= 1
         finalizeWorkItem?.cancel()
         finalizeWorkItem = nil
+        stopTailWorkItem?.cancel()
+        stopTailWorkItem = nil
         polishTimeoutWorkItem?.cancel()
         polishTimeoutWorkItem = nil
         polishTask?.cancel()
@@ -634,6 +821,7 @@ final class DictationService {
         whisperTask = nil
         whisperAccumulator.reset()
         isUsingWhisperSession = false
+        isUsingParakeetSession = false
         isUsingSpeechAnalyzerSession = false
         teardownAudioAndRecognition()
         latestTranscript = ""
@@ -650,25 +838,30 @@ final class DictationService {
         sessionFallbackEndedSentence = true
         sessionLeadingSpace = ""
         pendingAccessibilityService = nil
+        startingApplication = nil
         state = .idle
         overlayPanel.hide()
+        rescheduleIdleUnloadIfNeeded()
     }
 
     // MARK: - Start / Stop
 
     private func start(accessibilityService: AccessibilityService) {
+        idleUnloadWorkItem?.cancel()
+        idleUnloadWorkItem = nil
         sessionGeneration &+= 1
         let generation = sessionGeneration
         state = .starting
         let mode = SettingsManager.shared.dictationEngineMode
-        let useWhisper = mode.isWhisper && WhisperDictationEngine.shared.hasAvailableModel
+        let useParakeet = mode.isParakeet && ParakeetDictationEngine.shared.hasAvailableModel
+        let useWhisper = !useParakeet && mode.isWhisper && WhisperDictationEngine.shared.hasAvailableModel
         let useSpeechAnalyzer: Bool
-        if !useWhisper, mode == .appleSpeechAnalyzer, #available(macOS 26.0, *), SpeechAnalyzerDictationEngine.isAvailable {
+        if !useParakeet, !useWhisper, mode == .appleSpeechAnalyzer, #available(macOS 26.0, *), SpeechAnalyzerDictationEngine.isAvailable {
             useSpeechAnalyzer = true
         } else {
             useSpeechAnalyzer = false
         }
-        let needsSpeechPermission = !useWhisper && !useSpeechAnalyzer
+        let needsSpeechPermission = !useParakeet && !useWhisper && !useSpeechAnalyzer
         requestPermissionsIfNeeded(requireSpeechRecognition: needsSpeechPermission) { [weak self] granted in
             guard let self, self.sessionGeneration == generation else { return }
             guard granted else {
@@ -688,14 +881,15 @@ final class DictationService {
         whisperAccumulator.reset()
 
         let mode = SettingsManager.shared.dictationEngineMode
-        let useWhisper = mode.isWhisper && WhisperDictationEngine.shared.hasAvailableModel
+        let useParakeet = mode.isParakeet && ParakeetDictationEngine.shared.hasAvailableModel
+        let useWhisper = !useParakeet && mode.isWhisper && WhisperDictationEngine.shared.hasAvailableModel
         let useSpeechAnalyzer: Bool
-        if !useWhisper, mode == .appleSpeechAnalyzer, #available(macOS 26.0, *), SpeechAnalyzerDictationEngine.isAvailable {
+        if !useParakeet, !useWhisper, mode == .appleSpeechAnalyzer, #available(macOS 26.0, *), SpeechAnalyzerDictationEngine.isAvailable {
             useSpeechAnalyzer = true
         } else {
             useSpeechAnalyzer = false
         }
-        let recordsPCMBuffer = useWhisper || useSpeechAnalyzer
+        let recordsPCMBuffer = useParakeet || useWhisper || useSpeechAnalyzer
         var createdStreams: [RecognitionStream] = []
 
         if !recordsPCMBuffer {
@@ -729,8 +923,24 @@ final class DictationService {
         self.audioEngine = engine
         var formatValid = false
         var setupError: NSError?
+        let useVoiceIsolation = SettingsManager.shared.dictationVoiceIsolation
         let setupSucceeded = LSRunCatchingObjCException({
             let inputNode = engine.inputNode
+            if useVoiceIsolation {
+                var vpObjCError: NSError?
+                var vpSwiftError: Error?
+                let vpOK = LSRunCatchingObjCException({
+                    do {
+                        try inputNode.setVoiceProcessingEnabled(true)
+                    } catch {
+                        vpSwiftError = error
+                    }
+                }, &vpObjCError)
+                if !vpOK || vpSwiftError != nil {
+                    let reason = vpObjCError?.localizedDescription ?? vpSwiftError?.localizedDescription ?? "unknown"
+                    NSLog("[LangSwitcher] Dictation: voice isolation unavailable, falling back to normal input: \(reason)")
+                }
+            }
             let recordingFormat = inputNode.outputFormat(forBus: 0)
             guard recordingFormat.sampleRate > 0, recordingFormat.channelCount > 0 else {
                 return
@@ -827,6 +1037,7 @@ final class DictationService {
         clearLastCommittedSession()
 
         self.streams = createdStreams
+        self.isUsingParakeetSession = useParakeet
         self.isUsingWhisperSession = useWhisper
         self.isUsingSpeechAnalyzerSession = useSpeechAnalyzer
         self.latestTranscript = ""
@@ -843,10 +1054,16 @@ final class DictationService {
         self.sessionLeadingSpace = ""
         self.activeLocaleID = primaryLocale
         self.pendingAccessibilityService = accessibilityService
-        let stateLabel = useWhisper ? "whisper-auto" : (useSpeechAnalyzer ? "speech-analyzer" : createdStreams.map(\.localeID).joined(separator: "+"))
+        self.startingApplication = NSWorkspace.shared.frontmostApplication
+        let stateLabel = useParakeet ? "parakeet-v3" : (useWhisper ? "whisper-auto" : (useSpeechAnalyzer ? "speech-analyzer" : createdStreams.map(\.localeID).joined(separator: "+")))
         self.state = .listening(localeID: stateLabel)
 
-        if useWhisper {
+        if useParakeet {
+            NSLog("[LangSwitcher] Dictation: recording for local Parakeet v3")
+            Task { @MainActor in
+                _ = await ParakeetDictationEngine.shared.ensureLoaded()
+            }
+        } else if useWhisper {
             NSLog("[LangSwitcher] Dictation: recording for local Whisper (%@)", WhisperDictationEngine.shared.activeModelName ?? "auto")
             Task { @MainActor in
                 _ = await WhisperDictationEngine.shared.ensureLoaded()
@@ -942,7 +1159,26 @@ final class DictationService {
         }
     }
 
-    private func stopAndInsert(accessibilityService: AccessibilityService) {
+    private func stopAndInsert(accessibilityService: AccessibilityService, withTail: Bool = false) {
+        guard case .listening = state else { return }
+        if withTail {
+            guard stopTailWorkItem == nil else { return }
+            let generation = sessionGeneration
+            let workItem = DispatchWorkItem { [weak self] in
+                guard let self, self.sessionGeneration == generation, case .listening = self.state else { return }
+                self.stopTailWorkItem = nil
+                self.performStopAndInsert(accessibilityService: accessibilityService)
+            }
+            stopTailWorkItem = workItem
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.toggleStopTailDuration, execute: workItem)
+            return
+        }
+        stopTailWorkItem?.cancel()
+        stopTailWorkItem = nil
+        performStopAndInsert(accessibilityService: accessibilityService)
+    }
+
+    private func performStopAndInsert(accessibilityService: AccessibilityService) {
         guard case .listening = state else { return }
         state = .finalizing
         pendingAccessibilityService = accessibilityService
@@ -965,10 +1201,11 @@ final class DictationService {
                 NSLog("[LangSwitcher] Dictation: removeTap in stopAndInsert threw ObjC exception: \(stopError?.localizedDescription ?? "unknown")")
             }
         }
-        if isUsingWhisperSession || isUsingSpeechAnalyzerSession {
+        if isUsingParakeetSession || isUsingWhisperSession || isUsingSpeechAnalyzerSession {
             playFeedbackSound(isStart: false)
             let samples = whisperAccumulator.snapshotSamples()
             whisperAccumulator.reset()
+            let useParakeet = isUsingParakeetSession
             let useWhisper = isUsingWhisperSession
             let enabledLangCodes = SettingsManager.shared.enabledLayouts.map(\.languageCode)
             let localeIDs = DictationCandidateSelector.resolvedLocaleIdentifiers(from: enabledLangCodes)
@@ -977,7 +1214,17 @@ final class DictationService {
             whisperTask = Task { @MainActor [weak self] in
                 let text: String?
                 var detectedLocale: String?
-                if useWhisper {
+                if useParakeet {
+                    if let result = await ParakeetDictationEngine.shared.transcribe(
+                        samples: samples,
+                        allowedLanguages: localeIDs
+                    ) {
+                        text = result.transcript
+                        detectedLocale = result.localeID
+                    } else {
+                        text = nil
+                    }
+                } else if useWhisper {
                     if let result = await WhisperDictationEngine.shared.transcribe(
                         samples: samples,
                         allowedLanguages: localeIDs
@@ -988,7 +1235,8 @@ final class DictationService {
                         text = nil
                     }
                 } else if #available(macOS 26.0, *) {
-                    if let result = await SpeechAnalyzerDictationEngine.transcribe(samples16k: samples, localeIdentifiers: localeIDs) {
+                    if WhisperAudioAccumulator.hasSpeechEnergy(samples),
+                       let result = await SpeechAnalyzerDictationEngine.transcribe(samples16k: samples, localeIdentifiers: localeIDs) {
                         text = result.transcript
                         detectedLocale = result.localeID
                     } else {
@@ -1131,7 +1379,12 @@ final class DictationService {
 
         var target = latestTranscript
         if state == .finalizing && didReceiveFinalResult && !target.isEmpty {
-            target = DictationTextFormatter.finalizeTranscript(target, isNewSentence: isNewSentence)
+            target = DictationTextFormatter.finalizeTranscript(
+                target,
+                isNewSentence: isNewSentence,
+                removeFillers: SettingsManager.shared.dictationRemoveFillers,
+                spokenFormatting: SettingsManager.shared.dictationSpokenFormatting
+            )
         } else {
             target = target.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -1170,6 +1423,31 @@ final class DictationService {
         }
         let generation = sessionGeneration
         let keepInClipboard = SettingsManager.shared.dictationKeepInClipboard && !isLiveTypingSession
+
+        if !isLiveTypingSession,
+           diff.backspaceCount == 0,
+           !diff.insertion.isEmpty,
+           SettingsManager.shared.dictationReturnToApp,
+           let targetApp = startingApplication,
+           !targetApp.isTerminated,
+           NSWorkspace.shared.frontmostApplication?.processIdentifier != targetApp.processIdentifier {
+            startingApplication = nil
+            targetApp.activate(options: [])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { [weak self] in
+                guard let self, self.sessionGeneration == generation else { return }
+                service.applyDictationDelta(
+                    backspaceCount: diff.backspaceCount,
+                    insertion: diff.insertion,
+                    keepInClipboard: keepInClipboard
+                ) { [weak self] in
+                    guard let self, self.sessionGeneration == generation else { return }
+                    self.isApplyingDelta = false
+                    self.flushPendingTranscript()
+                }
+            }
+            return
+        }
+
         service.applyDictationDelta(
             backspaceCount: diff.backspaceCount,
             insertion: diff.insertion,
@@ -1185,6 +1463,8 @@ final class DictationService {
         sessionGeneration &+= 1
         finalizeWorkItem?.cancel()
         finalizeWorkItem = nil
+        stopTailWorkItem?.cancel()
+        stopTailWorkItem = nil
         polishTimeoutWorkItem?.cancel()
         polishTimeoutWorkItem = nil
         polishTask?.cancel()
@@ -1193,6 +1473,7 @@ final class DictationService {
         whisperTask = nil
         whisperAccumulator.reset()
         isUsingWhisperSession = false
+        isUsingParakeetSession = false
         isUsingSpeechAnalyzerSession = false
 
         let committedText = insertedTranscript
@@ -1207,6 +1488,7 @@ final class DictationService {
             }
         }
         if !committedText.isEmpty {
+            recordRecentDictation(committedText)
             let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
             let endedWithWhitespace = committedText.last?.isWhitespace == true
             let trimmedEnd = committedText.trimmingCharacters(in: .whitespaces)
@@ -1234,8 +1516,10 @@ final class DictationService {
         sessionFallbackEndedSentence = true
         sessionLeadingSpace = ""
         pendingAccessibilityService = nil
+        startingApplication = nil
         state = .idle
         overlayPanel.hide()
+        rescheduleIdleUnloadIfNeeded()
     }
 
     private func armLastCommittedSession(_ session: LastCommittedSession) {

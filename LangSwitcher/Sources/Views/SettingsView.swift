@@ -326,6 +326,7 @@ struct DictationSettingsTab: View {
     @EnvironmentObject var settingsManager: SettingsManager
     @EnvironmentObject var l10n: LocalizationManager
     @ObservedObject private var whisperEngine = WhisperDictationEngine.shared
+    @ObservedObject private var parakeetEngine = ParakeetDictationEngine.shared
     var openShortcuts: (ShortcutSection) -> Void = { _ in }
 
     @State private var micAuthorized = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
@@ -361,12 +362,37 @@ struct DictationSettingsTab: View {
                 .disabled(!settingsManager.dictationEnabled)
 
                 if settingsManager.dictationEnabled &&
-                    settingsManager.dictationActivationMode == .holdToTalk &&
+                    (settingsManager.dictationActivationMode == .holdToTalk ||
+                     settingsManager.dictationActivationMode == .tapOrHold) &&
                     settingsManager.dictationKey == .capsLock {
                     Text(l10n.t("dictation.activation.capsLockFallback"))
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
+
+                Toggle(l10n.t("dictation.removeFillers"), isOn: $settingsManager.dictationRemoveFillers)
+                    .disabled(!settingsManager.dictationEnabled)
+
+                Text(l10n.t("dictation.removeFillers.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle(l10n.t("dictation.spokenFormatting"), isOn: $settingsManager.dictationSpokenFormatting)
+                    .disabled(!settingsManager.dictationEnabled)
+
+                Text(l10n.t("dictation.spokenFormatting.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle(l10n.t("dictation.returnToApp"), isOn: $settingsManager.dictationReturnToApp)
+                    .disabled(!settingsManager.dictationEnabled)
+
+                Toggle(l10n.t("dictation.voiceIsolation"), isOn: $settingsManager.dictationVoiceIsolation)
+                    .disabled(!settingsManager.dictationEnabled)
+
+                Text(l10n.t("dictation.voiceIsolation.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
                 Toggle(l10n.t("dictation.liveTyping"), isOn: $settingsManager.dictationLiveTyping)
                     .disabled(!settingsManager.dictationEnabled)
@@ -393,10 +419,13 @@ struct DictationSettingsTab: View {
                     .foregroundStyle(.secondary)
 
                 Text(l10n.t(
-                    settingsManager.dictationActivationMode == .holdToTalk &&
-                    settingsManager.dictationKey != .capsLock
-                        ? "dictation.hint.holdToTalk"
-                        : "dictation.hint.toggle"
+                    settingsManager.dictationKey == .capsLock
+                        ? "dictation.hint.toggle"
+                        : (settingsManager.dictationActivationMode == .tapOrHold
+                            ? "dictation.hint.tapOrHold"
+                            : (settingsManager.dictationActivationMode == .holdToTalk
+                                ? "dictation.hint.holdToTalk"
+                                : "dictation.hint.toggle"))
                 ))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -405,74 +434,83 @@ struct DictationSettingsTab: View {
             Section(l10n.t("dictation.whisper.title")) {
                 Picker(l10n.t("dictation.engine.picker"), selection: $settingsManager.dictationEngineMode) {
                     ForEach(DictationEngineMode.allCases.filter(\.isAvailableOnCurrentOS)) { mode in
-                        Text(mode.displayName).tag(mode)
+                        Text(dictationPickerTitle(for: mode)).tag(mode)
                     }
                 }
                 .disabled(!settingsManager.dictationEnabled)
 
-                if settingsManager.dictationEngineMode.isWhisper {
-                    switch whisperEngine.state {
-                    case .ready(let modelName):
+                if settingsManager.dictationEngineMode.isParakeet {
+                    parakeetModelStatusCard
+
+                    let parakeetBytes = parakeetEngine.downloadedModelsSizeBytes
+                    if parakeetBytes > 0 {
                         HStack {
-                            Text(modelName)
-                            Spacer()
-                            Text(l10n.t("dictation.whisper.ready"))
-                                .foregroundStyle(.green)
-                        }
-                    case .loading(let modelName):
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text(modelName)
-                            Spacer()
-                            Text(l10n.t("dictation.whisper.loading"))
-                                .foregroundStyle(.secondary)
-                        }
-                    case .downloading(let progress):
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(l10n.t("dictation.whisper.downloading"))
-                                Spacer()
-                                Text("\(Int(progress * 100))%")
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                            }
-                            ProgressView(value: progress)
-                        }
-                    case .notReady:
-                        HStack {
-                            Text(l10n.t("dictation.whisper.missing"))
+                            Text(String(format: l10n.t("models.diskUsage"), ByteCountFormatter.string(fromByteCount: parakeetBytes, countStyle: .file)))
+                                .font(.caption2)
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Button(l10n.t("dictation.whisper.download")) {
-                                whisperEngine.downloadModel(for: settingsManager.dictationEngineMode)
+                            if parakeetEngine.hasDownloadedModels && !parakeetEngine.state.isBusy {
+                                Button(l10n.t("dictation.parakeet.delete"), role: .destructive) {
+                                    parakeetEngine.deleteDownloadedModels()
+                                }
+                                .controlSize(.small)
                             }
-                            .disabled(!settingsManager.dictationEnabled)
                         }
-                    case .error(let message):
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(message)
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                            Button(l10n.t("dictation.whisper.download")) {
-                                whisperEngine.downloadModel(for: settingsManager.dictationEngineMode)
-                            }
-                            .disabled(!settingsManager.dictationEnabled)
+                    } else if parakeetEngine.hasDownloadedModels && !parakeetEngine.state.isBusy {
+                        Button(l10n.t("dictation.parakeet.delete"), role: .destructive) {
+                            parakeetEngine.deleteDownloadedModels()
                         }
                     }
+                } else if settingsManager.dictationEngineMode.isWhisper {
+                    whisperModelStatusCard
 
-                    if whisperEngine.hasDownloadedModels && !whisperEngine.state.isBusy {
+                    let whisperBytes = whisperEngine.downloadedModelsSizeBytes
+                    if whisperBytes > 0 {
+                        HStack {
+                            Text(String(format: l10n.t("models.diskUsage"), ByteCountFormatter.string(fromByteCount: whisperBytes, countStyle: .file)))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if whisperEngine.hasDownloadedModels && !whisperEngine.state.isBusy {
+                                Button(l10n.t("dictation.whisper.delete"), role: .destructive) {
+                                    whisperEngine.deleteDownloadedModels()
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+                    } else if whisperEngine.hasDownloadedModels && !whisperEngine.state.isBusy {
                         Button(l10n.t("dictation.whisper.delete"), role: .destructive) {
                             whisperEngine.deleteDownloadedModels()
                         }
                     }
                 }
 
+                if settingsManager.dictationEngineMode.isWhisper || settingsManager.dictationEngineMode.isParakeet {
+                    Picker(l10n.t("dictation.idleUnload"), selection: $settingsManager.dictationIdleUnloadMinutes) {
+                        Text(l10n.t("dictation.idleUnload.never")).tag(0)
+                        ForEach([2, 5, 15, 30], id: \.self) { minutes in
+                            Text(String(format: l10n.t("dictation.idleUnload.minutes"), minutes)).tag(minutes)
+                        }
+                    }
+                    .disabled(!settingsManager.dictationEnabled)
+
+                    if settingsManager.dictationIdleUnloadMinutes > 0 {
+                        Text(l10n.t("dictation.idleUnload.warning"))
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+
+                dictationBackgroundDownloadStrip
+
                 Text(l10n.t(
                     settingsManager.dictationEngineMode == .appleSpeechAnalyzer
                         ? "dictation.engine.appleSpeechAnalyzer.hint"
                         : (settingsManager.dictationEngineMode == .system
                             ? "dictation.engine.system.hint"
-                            : "dictation.whisper.hint")
+                            : (settingsManager.dictationEngineMode == .parakeetV3
+                                ? "dictation.engine.parakeetV3.hint"
+                                : "dictation.whisper.hint"))
                 ))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -515,6 +553,412 @@ struct DictationSettingsTab: View {
     private func refreshPermissionStatus() {
         micAuthorized = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         speechAuthorized = SFSpeechRecognizer.authorizationStatus() == .authorized
+    }
+
+    private func dictationPickerTitle(for mode: DictationEngineMode) -> String {
+        let base = mode.displayName
+        switch mode {
+        case .appleSpeechAnalyzer, .system:
+            return base
+        case .parakeetV3:
+            switch parakeetEngine.state {
+            case .ready:
+                return "\(base) ✓"
+            case .downloading(let progress):
+                return "\(base) ↓ \(Int(progress * 100))%"
+            case .error:
+                return "\(base) ⚠"
+            case .loading, .notReady:
+                return base
+            }
+        case .whisperBase, .whisperSmall, .whisperLarge:
+            if case .downloading(let progress) = whisperEngine.state,
+               whisperEngine.downloadingMode == mode {
+                return "\(base) ↓ \(Int(progress * 100))%"
+            }
+            if whisperEngine.isModelDownloaded(for: mode) {
+                return "\(base) ✓"
+            }
+            if case .error = whisperEngine.state,
+               settingsManager.dictationEngineMode == mode {
+                return "\(base) ⚠"
+            }
+            return base
+        }
+    }
+
+    @ViewBuilder
+    private var dictationBackgroundDownloadStrip: some View {
+        if case .downloading(let progress) = parakeetEngine.state,
+           !settingsManager.dictationEngineMode.isParakeet {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.blue)
+                Button {
+                    settingsManager.dictationEngineMode = .parakeetV3
+                } label: {
+                    Text(ParakeetDictationEngine.displayTitle)
+                        .font(.caption)
+                        .fontWeight(.medium)
+                }
+                .buttonStyle(.plain)
+                ProgressView(value: progress, total: 1.0)
+                    .progressViewStyle(.linear)
+                    .frame(maxWidth: 110)
+                Text("\(Int(progress * 100))%")
+                    .font(.caption2)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                Button(l10n.t("ai.model.cancelDownload")) {
+                    parakeetEngine.cancelDownload()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.blue.opacity(0.08))
+            .cornerRadius(8)
+        }
+
+        if case .downloading(let progress) = whisperEngine.state,
+           let downloadingMode = whisperEngine.downloadingMode,
+           settingsManager.dictationEngineMode != downloadingMode {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.blue)
+                Button {
+                    settingsManager.dictationEngineMode = downloadingMode
+                } label: {
+                    Text(downloadingMode.displayName)
+                        .font(.caption)
+                        .fontWeight(.medium)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                ProgressView(value: progress, total: 1.0)
+                    .progressViewStyle(.linear)
+                    .frame(maxWidth: 110)
+                Text("\(Int(progress * 100))%")
+                    .font(.caption2)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                Button(l10n.t("ai.model.cancelDownload")) {
+                    whisperEngine.cancelDownload()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.blue.opacity(0.08))
+            .cornerRadius(8)
+        }
+    }
+
+    @ViewBuilder
+    private var whisperModelStatusCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 6) {
+                Text(whisperCardTitle)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+
+                Spacer()
+
+                whisperStatusBadge
+            }
+
+            if case .error(let message) = whisperEngine.state {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .lineLimit(2)
+                }
+                .padding(6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.red.opacity(0.08))
+                .cornerRadius(6)
+            }
+
+            switch whisperEngine.state {
+            case .downloading(let progress):
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: progress, total: 1.0)
+                        .progressViewStyle(.linear)
+                    HStack {
+                        Text(l10n.t("dictation.whisper.downloading"))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button(l10n.t("ai.model.cancelDownload")) {
+                            whisperEngine.cancelDownload()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                }
+            case .notReady:
+                HStack {
+                    Text(l10n.t("dictation.whisper.missing"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(l10n.t("dictation.whisper.download")) {
+                        whisperEngine.downloadModel(for: settingsManager.dictationEngineMode)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(!settingsManager.dictationEnabled)
+                }
+            case .error:
+                HStack {
+                    Spacer()
+                    Button(l10n.t("ai.model.retryDownload")) {
+                        whisperEngine.downloadModel(for: settingsManager.dictationEngineMode)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(!settingsManager.dictationEnabled)
+                }
+            case .loading, .ready:
+                EmptyView()
+            }
+        }
+        .padding(10)
+        .background(Color(NSColor.controlBackgroundColor).opacity(0.6))
+        .cornerRadius(8)
+    }
+
+    private var whisperCardTitle: String {
+        switch whisperEngine.state {
+        case .ready(let modelName), .loading(let modelName):
+            return modelName
+        case .downloading, .notReady, .error:
+            return whisperEngine.activeModelName ?? settingsManager.dictationEngineMode.displayName
+        }
+    }
+
+    @ViewBuilder
+    private var whisperStatusBadge: some View {
+        switch whisperEngine.state {
+        case .ready:
+            HStack(spacing: 4) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.caption2)
+                Text(l10n.t("ai.model.downloaded"))
+                    .font(.caption2)
+                    .fontWeight(.medium)
+            }
+            .foregroundStyle(.green)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.green.opacity(0.12))
+            .clipShape(Capsule())
+        case .loading:
+            HStack(spacing: 4) {
+                ProgressView()
+                    .controlSize(.mini)
+                Text(l10n.t("dictation.whisper.loading"))
+                    .font(.caption2)
+                    .fontWeight(.medium)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.secondary.opacity(0.12))
+            .clipShape(Capsule())
+        case .downloading(let progress):
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.caption2)
+                Text("\(Int(progress * 100))%")
+                    .font(.caption2)
+                    .fontWeight(.medium)
+                    .monospacedDigit()
+            }
+            .foregroundStyle(.blue)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.blue.opacity(0.12))
+            .clipShape(Capsule())
+        case .error:
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.caption2)
+                Text(l10n.t("ai.model.status.error"))
+                    .font(.caption2)
+                    .fontWeight(.medium)
+            }
+            .foregroundStyle(.red)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.red.opacity(0.12))
+            .clipShape(Capsule())
+        case .notReady:
+            Text(l10n.t("ai.model.status.notDownloaded"))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Color.secondary.opacity(0.1))
+                .clipShape(Capsule())
+        }
+    }
+
+    @ViewBuilder
+    private var parakeetModelStatusCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 6) {
+                Text(ParakeetDictationEngine.displayTitle)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+
+                Spacer()
+
+                parakeetStatusBadge
+            }
+
+            if case .error(let message) = parakeetEngine.state {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .lineLimit(2)
+                }
+                .padding(6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.red.opacity(0.08))
+                .cornerRadius(6)
+            }
+
+            switch parakeetEngine.state {
+            case .downloading(let progress):
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: progress, total: 1.0)
+                        .progressViewStyle(.linear)
+                    HStack {
+                        Text(l10n.t("dictation.parakeet.downloading"))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button(l10n.t("ai.model.cancelDownload")) {
+                            parakeetEngine.cancelDownload()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                }
+            case .notReady:
+                HStack {
+                    Text(l10n.t("dictation.parakeet.missing"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(l10n.t("dictation.whisper.download")) {
+                        parakeetEngine.downloadModel()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(!settingsManager.dictationEnabled)
+                }
+            case .error:
+                HStack {
+                    Spacer()
+                    Button(l10n.t("ai.model.retryDownload")) {
+                        parakeetEngine.downloadModel()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(!settingsManager.dictationEnabled)
+                }
+            case .loading, .ready:
+                EmptyView()
+            }
+        }
+        .padding(10)
+        .background(Color(NSColor.controlBackgroundColor).opacity(0.6))
+        .cornerRadius(8)
+    }
+
+    @ViewBuilder
+    private var parakeetStatusBadge: some View {
+        switch parakeetEngine.state {
+        case .ready:
+            HStack(spacing: 4) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.caption2)
+                Text(l10n.t("ai.model.downloaded"))
+                    .font(.caption2)
+                    .fontWeight(.medium)
+            }
+            .foregroundStyle(.green)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.green.opacity(0.12))
+            .clipShape(Capsule())
+        case .loading:
+            HStack(spacing: 4) {
+                ProgressView()
+                    .controlSize(.mini)
+                Text(l10n.t("dictation.whisper.loading"))
+                    .font(.caption2)
+                    .fontWeight(.medium)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.secondary.opacity(0.12))
+            .clipShape(Capsule())
+        case .downloading(let progress):
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.caption2)
+                Text("\(Int(progress * 100))%")
+                    .font(.caption2)
+                    .fontWeight(.medium)
+                    .monospacedDigit()
+            }
+            .foregroundStyle(.blue)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.blue.opacity(0.12))
+            .clipShape(Capsule())
+        case .error:
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.caption2)
+                Text(l10n.t("ai.model.status.error"))
+                    .font(.caption2)
+                    .fontWeight(.medium)
+            }
+            .foregroundStyle(.red)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.red.opacity(0.12))
+            .clipShape(Capsule())
+        case .notReady:
+            Text(l10n.t("ai.model.status.notDownloaded"))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Color.secondary.opacity(0.1))
+                .clipShape(Capsule())
+        }
     }
 }
 

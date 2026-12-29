@@ -141,6 +141,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self, selector: #selector(systemDidWake), name: NSWorkspace.didWakeNotification, object: nil
         )
         
+        // Preload local dictation model in background when idle unloading is disabled.
+        DictationService.shared.preloadSelectedEngineIfNeeded()
+
         // Warm up AI inference engine if enabled
         if settingsManager.isAIAllowed {
             Task { @MainActor in
@@ -256,7 +259,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSLog("[LangSwitcher] Dictation key conflicts with layout switch key (\(settingsManager.dictationKey.rawValue)); disabling dictation listener")
             return
         }
-        if settingsManager.dictationActivationMode == .holdToTalk &&
+        if settingsManager.dictationActivationMode == .tapOrHold &&
+            settingsManager.dictationKey != .capsLock {
+            dictationSwitcher.registerTapOrHold(
+                key: settingsManager.dictationKey,
+                isActive: {
+                    MainActor.assumeIsolated {
+                        DictationService.shared.isActive
+                    }
+                },
+                onStart: { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        DictationService.shared.startDictation(accessibilityService: self.accessibilityService)
+                    }
+                },
+                onStopFromHold: { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        DictationService.shared.stopDictation(accessibilityService: self.accessibilityService, withTail: false)
+                    }
+                },
+                onStopFromToggle: { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        DictationService.shared.stopDictation(accessibilityService: self.accessibilityService, withTail: true)
+                    }
+                },
+                onComboCancel: {
+                    MainActor.assumeIsolated {
+                        DictationService.shared.cancel()
+                    }
+                }
+            )
+        } else if settingsManager.dictationActivationMode == .holdToTalk &&
             settingsManager.dictationKey != .capsLock {
             dictationSwitcher.registerHold(
                 key: settingsManager.dictationKey,
@@ -269,7 +305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 onRelease: { [weak self] in
                     MainActor.assumeIsolated {
                         guard let self else { return }
-                        DictationService.shared.stopDictation(accessibilityService: self.accessibilityService)
+                        DictationService.shared.stopDictation(accessibilityService: self.accessibilityService, withTail: false)
                     }
                 },
                 onComboCancel: {

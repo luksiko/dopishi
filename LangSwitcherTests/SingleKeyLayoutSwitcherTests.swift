@@ -293,4 +293,55 @@ final class SingleKeyLayoutSwitcherTests: XCTestCase {
         XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0x80020, timestamp: 101.5), .released)
         XCTAssertFalse(detector.isKeyDown)
     }
+
+    // MARK: - TapOrHoldDetector Tests
+
+    func testTapOrHoldShortTapLatchesThenSecondTapStops() {
+        let detector = TapOrHoldDetector()
+        detector.targetKey = .rightOption
+
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0x0040, timestamp: 10.0), .started)
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0, timestamp: 10.12), .latchedToggle)
+        XCTAssertTrue(detector.isLatched)
+
+        // Second tap starts no new session and stops toggle on release.
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0x0040, timestamp: 12.0), .none)
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0, timestamp: 12.1), .stoppedFromToggle)
+        XCTAssertFalse(detector.isLatched)
+    }
+
+    func testTapOrHoldLongHoldStopsFromHoldWithoutLatching() {
+        let detector = TapOrHoldDetector()
+        detector.targetKey = .rightOption
+
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0x0040, timestamp: 10.0), .started)
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0, timestamp: 10.65), .stoppedFromHold)
+        XCTAssertFalse(detector.isLatched)
+    }
+
+    func testTapOrHoldComboCancelsWhenUnlatched() {
+        let detector = TapOrHoldDetector()
+        detector.targetKey = .rightOption
+
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0x0040, timestamp: 10.0), .started)
+        XCTAssertEqual(detector.notifyOtherEventOccurred(timestamp: 10.08), .comboCancelled)
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0, timestamp: 10.15), .none)
+        XCTAssertFalse(detector.isLatched)
+    }
+
+    func testTapOrHoldResetsStaleLatchAfterExternalCancel() {
+        let detector = TapOrHoldDetector()
+        detector.targetKey = .rightOption
+
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0x0040, timestamp: 10.0), .started)
+        XCTAssertEqual(detector.handleModifierChange(keyCode: 61, flagsRaw: 0, timestamp: 10.1), .latchedToggle)
+        XCTAssertTrue(detector.isLatched)
+
+        // External Esc cancel happened -> isCurrentlyActive is false.
+        XCTAssertEqual(
+            detector.handleModifierChange(keyCode: 61, flagsRaw: 0x0040, timestamp: 15.0, isCurrentlyActive: false),
+            .started
+        )
+        XCTAssertFalse(detector.isLatched)
+    }
 }

@@ -99,6 +99,7 @@
 		E1000001000000000000006C /* AppOverridesManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000006C /* AppOverridesManager.swift */; };
 		E1000001000000000000006D /* DictationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000006D /* DictationService.swift */; };
 		E10000010000000000000151 /* WhisperDictationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000151 /* WhisperDictationEngine.swift */; };
+		E10000010000000000000155 /* ParakeetDictationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000155 /* ParakeetDictationEngine.swift */; };
 		E10000010000000000000152 /* SpeechAnalyzerDictationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000152 /* SpeechAnalyzerDictationEngine.swift */; };
 		E1000001000000000000006E /* ObjCExceptionCatcher.m in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000006E /* ObjCExceptionCatcher.m */; };
 		E1000001000000000000014B /* DictationServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000014B /* DictationServiceTests.swift */; };
@@ -149,6 +150,8 @@
 		E10000010000000000000123 /* LlamaSwift in Frameworks */ = {isa = PBXBuildFile; productRef = E100000D0000000000000001 /* LlamaSwift */; };
 		E10000010000000000000138 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = E100000D0000000000000002 /* Sparkle */; };
 		E10000010000000000000150 /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = E100000D0000000000000003 /* WhisperKit */; };
+		E10000010000000000000153 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = E100000D0000000000000004 /* FluidAudio */; };
+		E10000010000000000000154 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = E100000D0000000000000004 /* FluidAudio */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -293,6 +296,7 @@
 		E1000002000000000000006C /* AppOverridesManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppOverridesManager.swift; sourceTree = "<group>"; };
 		E1000002000000000000006D /* DictationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationService.swift; sourceTree = "<group>"; };
 		E10000020000000000000151 /* WhisperDictationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhisperDictationEngine.swift; sourceTree = "<group>"; };
+		E10000020000000000000155 /* ParakeetDictationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParakeetDictationEngine.swift; sourceTree = "<group>"; };
 		E10000020000000000000152 /* SpeechAnalyzerDictationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechAnalyzerDictationEngine.swift; sourceTree = "<group>"; };
 		E1000002000000000000006E /* ObjCExceptionCatcher.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ObjCExceptionCatcher.m; sourceTree = "<group>"; };
 		E1000002000000000000006F /* ObjCExceptionCatcher.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ObjCExceptionCatcher.h; sourceTree = "<group>"; };
@@ -313,6 +317,7 @@
 				E10000010000000000000049 /* LlamaSwift in Frameworks */,
 				E10000010000000000000069 /* Sparkle in Frameworks */,
 				E1000001000000000000014F /* WhisperKit in Frameworks */,
+				E10000010000000000000153 /* FluidAudio in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -323,6 +328,7 @@
 				E10000010000000000000123 /* LlamaSwift in Frameworks */,
 				E10000010000000000000138 /* Sparkle in Frameworks */,
 				E10000010000000000000150 /* WhisperKit in Frameworks */,
+				E10000010000000000000154 /* FluidAudio in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -452,6 +458,7 @@
 				E1000002000000000000006C /* AppOverridesManager.swift */,
 				E1000002000000000000006D /* DictationService.swift */,
 				E10000020000000000000151 /* WhisperDictationEngine.swift */,
+				E10000020000000000000155 /* ParakeetDictationEngine.swift */,
 				E10000020000000000000152 /* SpeechAnalyzerDictationEngine.swift */,
 				E1000002000000000000006E /* ObjCExceptionCatcher.m */,
 				E1000002000000000000006F /* ObjCExceptionCatcher.h */,
@@ -576,6 +583,7 @@
 				E100000D0000000000000001 /* LlamaSwift */,
 				E100000D0000000000000002 /* Sparkle */,
 				E100000D0000000000000003 /* WhisperKit */,
+				E100000D0000000000000004 /* FluidAudio */,
 			);
 			productName = Dopishi;
 			productReference = E10000030000000000000001 /* Dopishi.app */;
@@ -599,6 +607,7 @@
 				E100000D0000000000000001 /* LlamaSwift */,
 				E100000D0000000000000002 /* Sparkle */,
 				E100000D0000000000000003 /* WhisperKit */,
+				E100000D0000000000000004 /* FluidAudio */,
 			);
 			productName = LangSwitcherTests;
 			productReference = E10000030000000000000101 /* LangSwitcherTests.xctest */;
@@ -639,6 +648,7 @@
 				E100000C0000000000000001 /* XCRemoteSwiftPackageReference "llama.swift" */,
 				E100000C0000000000000002 /* XCRemoteSwiftPackageReference "Sparkle" */,
 				E100000C0000000000000003 /* XCRemoteSwiftPackageReference "WhisperKit" */,
+				E100000C0000000000000004 /* XCRemoteSwiftPackageReference "FluidAudio" */,
 			);
 			targets = (
 				E10000060000000000000001 /* LangSwitcher */,
@@ -759,6 +769,7 @@
 				E1000001000000000000006C /* AppOverridesManager.swift in Sources */,
 				E1000001000000000000006D /* DictationService.swift in Sources */,
 				E10000010000000000000151 /* WhisperDictationEngine.swift in Sources */,
+				E10000010000000000000155 /* ParakeetDictationEngine.swift in Sources */,
 				E10000010000000000000152 /* SpeechAnalyzerDictationEngine.swift in Sources */,
 				E1000001000000000000006E /* ObjCExceptionCatcher.m in Sources */,
 			);
@@ -878,7 +889,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -934,7 +945,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = macosx;
@@ -950,7 +961,7 @@
 				CODE_SIGN_ENTITLEMENTS = LangSwitcher/LangSwitcher.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 32;
+				CURRENT_PROJECT_VERSION = 33;
 				DEVELOPMENT_TEAM = VSU327SFT6;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -962,7 +973,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.5.25;
+				MARKETING_VERSION = 1.5.26;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -985,7 +996,7 @@
 				CODE_SIGN_ENTITLEMENTS = LangSwitcher/LangSwitcher.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 32;
+				CURRENT_PROJECT_VERSION = 33;
 				DEVELOPMENT_TEAM = VSU327SFT6;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -997,7 +1008,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.5.25;
+				MARKETING_VERSION = 1.5.26;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -1017,10 +1028,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 32;
+				CURRENT_PROJECT_VERSION = 33;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.5.25;
+				MARKETING_VERSION = 1.5.26;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dopishi.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -1034,10 +1045,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 32;
+				CURRENT_PROJECT_VERSION = 33;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.5.25;
+				MARKETING_VERSION = 1.5.26;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dopishi.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -1103,6 +1114,14 @@
 				minimumVersion = 0.9.0;
 			};
 		};
+		E100000C0000000000000004 /* XCRemoteSwiftPackageReference "FluidAudio" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/FluidInference/FluidAudio";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.18.8;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1120,6 +1139,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = E100000C0000000000000003 /* XCRemoteSwiftPackageReference "WhisperKit" */;
 			productName = WhisperKit;
+		};
+		E100000D0000000000000004 /* FluidAudio */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E100000C0000000000000004 /* XCRemoteSwiftPackageReference "FluidAudio" */;
+			productName = FluidAudio;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

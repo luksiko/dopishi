@@ -234,6 +234,13 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             object: nil
         )
 
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(recentDictationsChanged),
+            name: DictationService.recentDictationsChangedNotification,
+            object: nil
+        )
+
         DistributedNotificationCenter.default().addObserver(
             self,
             selector: #selector(keyboardLayoutDidChange),
@@ -368,15 +375,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         completionsItem.state = settingsManager.autoCompletionEnabled ? .on : .off
         menu.addItem(completionsItem)
 
-        let aiToggleItem = NSMenuItem(
-            title: l10n.t("settings.tab.ai"),
-            action: #selector(toggleAIAssistant),
-            keyEquivalent: ""
-        )
-        aiToggleItem.target = self
-        aiToggleItem.state = settingsManager.aiPredictiveEnabled ? .on : .off
-        menu.addItem(aiToggleItem)
-
         let dictationBaseTitle = l10n.t("settings.tab.dictation")
         let dictationTitle = settingsManager.dictationKey == .disabled
             ? dictationBaseTitle
@@ -389,6 +387,32 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         dictationToggleItem.target = self
         dictationToggleItem.state = settingsManager.dictationEnabled ? .on : .off
         menu.addItem(dictationToggleItem)
+
+        if settingsManager.dictationEnabled {
+            let recent = DictationService.shared.recentDictations
+            if !recent.isEmpty {
+                let recentMenu = NSMenu()
+                for entry in recent {
+                    let singleLine = entry.replacingOccurrences(of: "\n", with: " ⏎ ")
+                    let label = singleLine.count > 50 ? String(singleLine.prefix(50)) + "…" : singleLine
+                    let item = NSMenuItem(
+                        title: label,
+                        action: #selector(copyRecentDictation(_:)),
+                        keyEquivalent: ""
+                    )
+                    item.representedObject = entry
+                    item.target = self
+                    recentMenu.addItem(item)
+                }
+                let recentParent = NSMenuItem(
+                    title: l10n.t("menu.recentDictations"),
+                    action: nil,
+                    keyEquivalent: ""
+                )
+                recentParent.submenu = recentMenu
+                menu.addItem(recentParent)
+            }
+        }
 
         menu.addItem(NSMenuItem.separator())
 
@@ -496,21 +520,18 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         setupMenu()
     }
 
-    @objc private func toggleAIAssistant() {
-        settingsManager.aiPredictiveEnabled.toggle()
-        if settingsManager.aiPredictiveEnabled {
-            Task { @MainActor in
-                await AIInferenceEngine.shared.ensureRunning()
-            }
-        } else {
-            AIInferenceEngine.shared.stop()
-        }
-        setupMenu()
-    }
-
     @objc private func toggleDictation() {
         settingsManager.dictationEnabled.toggle()
         setupMenu()
+    }
+
+    @objc private func recentDictationsChanged() {
+        setupMenu()
+    }
+
+    @objc private func copyRecentDictation(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String else { return }
+        TransientPasteboard.writePersistentString(text)
     }
 
     @objc private func openHistorySettings() {
