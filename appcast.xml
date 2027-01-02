@@ -6,29 +6,57 @@
     <description>Most recent updates for Dopishi</description>
     <language>en</language>
     <item>
-      <title>Dopishi 1.5.28 (Apple Silicon)</title>
-      <pubDate>Sat, 02 Jan 2027 08:37:31 +0500</pubDate>
+      <title>Dopishi 1.5.29 (Apple Silicon)</title>
+      <pubDate>Sat, 02 Jan 2027 11:22:19 +0500</pubDate>
+      <description><![CDATA[<h2>What's New in Dopishi v1.5.29</h2>
+<h3>Dictation: Multilingual Terms &amp; Abbreviations</h3>
+<ul>
+<li>Added <code>DictationVocabularyStore</code> and <code>DictationMixedTextProcessor</code> to restore acronyms, brands, proper names, and technical terms (e.g., <code>USA</code>, <code>UK</code>, <code>EU</code>, <code>TinyASR</code>, <code>Parakeet</code>, <code>Whisper</code>, <code>CoreML</code>, <code>SwiftUI</code>, <code>GitHub</code>, <code>API</code>, <code>LLM</code>) across all dictation engines.</li>
+<li>Built-in dictionary separates universal spaced variants (active on all languages) from language-specific variants (scoped to enabled layouts / active dictation locale), while user-defined terms are always active.</li>
+<li>Added phonetic auto-matching across scripts for custom terms without explicit spoken variants, plus non-blocking context term extraction from caret and cached screen context.</li>
+<li>Extended <code>DictationPhoneticNormalizer</code> with Ukrainian/Belarusian letters and European Latin diacritics (<code>DE</code>, <code>FR</code>, <code>ES</code>, <code>PL</code>, etc.) and made <code>DictationPunctuationGuard</code> phonetically consistent in both directions while still rejecting translations and hallucinations.</li>
+<li>Updated <code>AIInferenceEngine.polishDictationText</code> to pass terminology rules and vocabulary hints for all locales.</li>
+<li>Added the <strong>Restore terms &amp; abbreviations</strong> toggle and <strong>Dictation term dictionary</strong> editor in Settings (localized in EN, RU, UK, DE, FR, ES).</li>
+</ul>
+<h3>Dictation Overlay</h3>
+<ul>
+<li>Refined <code>DictationOverlayPanel</code> waveform pill sizing and visual styling for a more compact, borderless appearance.</li>
+</ul>]]></description>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
       <enclosure
-        url="https://github.com/luksiko/dopishi/releases/download/v1.5.28/Dopishi-1.5.28-arm64.zip"
-        sparkle:version="35"
-        sparkle:shortVersionString="1.5.28"
-        length="48940157"
+        url="https://github.com/luksiko/dopishi/releases/download/v1.5.29/Dopishi-1.5.29-arm64.zip"
+        sparkle:version="36"
+        sparkle:shortVersionString="1.5.29"
+        length="49020579"
         type="application/octet-stream"
-        sparkle:edSignature="30pgYYUAIVLZF5pSiQhl6xmJlPIwLSBKp2IiI4siGUb0ZbJR3jL+hNJPVVZVCpGZR5ESc1uZB+F2gaLSyjq8CQ==" />
+        sparkle:edSignature="4iJm3M56QNOHswXVNve4gnekaxPdXJAV1f276gFbcvfgRnfxFRiefqOSV5C6VXt6USU2djDlvGNSBkEC1GqGCQ==" />
     </item>
     <item>
-      <title>Dopishi 1.5.28</title>
-      <pubDate>Sat, 02 Jan 2027 08:37:31 +0500</pubDate>
+      <title>Dopishi 1.5.29</title>
+      <pubDate>Sat, 02 Jan 2027 11:22:19 +0500</pubDate>
+      <description><![CDATA[<h2>What's New in Dopishi v1.5.29</h2>
+<h3>Dictation: Multilingual Terms &amp; Abbreviations</h3>
+<ul>
+<li>Added <code>DictationVocabularyStore</code> and <code>DictationMixedTextProcessor</code> to restore acronyms, brands, proper names, and technical terms (e.g., <code>USA</code>, <code>UK</code>, <code>EU</code>, <code>TinyASR</code>, <code>Parakeet</code>, <code>Whisper</code>, <code>CoreML</code>, <code>SwiftUI</code>, <code>GitHub</code>, <code>API</code>, <code>LLM</code>) across all dictation engines.</li>
+<li>Built-in dictionary separates universal spaced variants (active on all languages) from language-specific variants (scoped to enabled layouts / active dictation locale), while user-defined terms are always active.</li>
+<li>Added phonetic auto-matching across scripts for custom terms without explicit spoken variants, plus non-blocking context term extraction from caret and cached screen context.</li>
+<li>Extended <code>DictationPhoneticNormalizer</code> with Ukrainian/Belarusian letters and European Latin diacritics (<code>DE</code>, <code>FR</code>, <code>ES</code>, <code>PL</code>, etc.) and made <code>DictationPunctuationGuard</code> phonetically consistent in both directions while still rejecting translations and hallucinations.</li>
+<li>Updated <code>AIInferenceEngine.polishDictationText</code> to pass terminology rules and vocabulary hints for all locales.</li>
+<li>Added the <strong>Restore terms &amp; abbreviations</strong> toggle and <strong>Dictation term dictionary</strong> editor in Settings (localized in EN, RU, UK, DE, FR, ES).</li>
+</ul>
+<h3>Dictation Overlay</h3>
+<ul>
+<li>Refined <code>DictationOverlayPanel</code> waveform pill sizing and visual styling for a more compact, borderless appearance.</li>
+</ul>]]></description>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <enclosure
-        url="https://github.com/luksiko/dopishi/releases/download/v1.5.28/Dopishi-1.5.28-universal.zip"
-        sparkle:version="35"
-        sparkle:shortVersionString="1.5.28"
-        length="70883959"
+        url="https://github.com/luksiko/dopishi/releases/download/v1.5.29/Dopishi-1.5.29-universal.zip"
+        sparkle:version="36"
+        sparkle:shortVersionString="1.5.29"
+        length="71049721"
         type="application/octet-stream"
-        sparkle:edSignature="piIxa6VQaibaKIwqY49VnRozQER06ID03kr9wIRxp+58JY1rfBBroBr1O4pIIBt79qJAZoGaEODZsMUOpaJeDg==" />
+        sparkle:edSignature="WaW4w+SRW17govybGmbtE3cLnuy2a9jD3ucqbuedrzIQjB4LQmQjfoOnoWPS//V/KIk2GyC39oNYshI+TEtXBg==" />
     </item>
   </channel>
 </rss>
