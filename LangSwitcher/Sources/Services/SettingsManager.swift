@@ -212,6 +212,13 @@ final class SettingsManager: ObservableObject {
         }
     }
 
+    /// When enabled, restores English technical terms and abbreviations inside mixed RU/EN dictation transcripts.
+    @Published var dictationMixedLanguageTerms: Bool {
+        didSet {
+            defaults.set(dictationMixedLanguageTerms, forKey: Keys.dictationMixedLanguageTerms)
+        }
+    }
+
     /// When enabled, leaves the dictated text in the clipboard instead of restoring the previous contents.
     @Published var dictationKeepInClipboard: Bool {
         didSet {
@@ -930,6 +937,7 @@ final class SettingsManager: ObservableObject {
         static let dictationIdleUnloadMinutes = "dictationIdleUnloadMinutes"
         static let dictationLiveTyping = "dictationLiveTyping"
         static let dictationAIPunctuation = "dictationAIPunctuation"
+        static let dictationMixedLanguageTerms = "dictationMixedLanguageTerms"
         static let dictationKeepInClipboard = "dictationKeepInClipboard"
         static let dictationEngineMode = "dictationEngineMode"
         static let dictationPlaySounds = "dictationPlaySounds"
@@ -1041,6 +1049,7 @@ final class SettingsManager: ObservableObject {
         self.dictationReturnToApp = defaults.object(forKey: Keys.dictationReturnToApp) as? Bool ?? true
         self.dictationLiveTyping = defaults.object(forKey: Keys.dictationLiveTyping) as? Bool ?? false
         self.dictationAIPunctuation = defaults.object(forKey: Keys.dictationAIPunctuation) as? Bool ?? true
+        self.dictationMixedLanguageTerms = defaults.object(forKey: Keys.dictationMixedLanguageTerms) as? Bool ?? true
         self.dictationKeepInClipboard = defaults.object(forKey: Keys.dictationKeepInClipboard) as? Bool ?? false
 
         let savedDictationEngine = defaults.string(forKey: Keys.dictationEngineMode)

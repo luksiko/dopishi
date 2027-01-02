@@ -453,6 +453,20 @@ final class ScreenContextService: ObservableObject {
         cache = nil
     }
 
+    /// Non-blocking snapshot of the most recently cached screen context text (window title + messages),
+    /// used to supply Latin technical terms to dictation post-processing without triggering AX/OCR work.
+    var latestCachedContextText: String? {
+        guard let result = cache?.result else { return nil }
+        var parts: [String] = []
+        if let title = result.windowTitle, !title.isEmpty {
+            parts.append(title)
+        }
+        if !result.formattedContext.isEmpty {
+            parts.append(result.formattedContext)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
+    }
+
     // MARK: - Speaker Attribution Helper
 
     nonisolated static func detectSpeaker(elementFrame: CGRect?, columnMinX: CGFloat, columnMaxX: CGFloat) -> Speaker {

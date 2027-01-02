@@ -238,7 +238,7 @@ private final class DictationWaveformView: NSView {
         let width = bounds.width
         let height = bounds.height
         let midY = height / 2
-        let horizontalInset: CGFloat = 14
+        let horizontalInset: CGFloat = 9
         let drawableWidth = max(1, width - horizontalInset * 2)
 
         // 1. Soft ambient core glow reactive to voice energy.
@@ -262,7 +262,7 @@ private final class DictationWaveformView: NSView {
             frequency: 2.1,
             phaseOffset: -phase * 0.85,
             harmonicWeight: 0.30 + smoothedDetail * 0.35,
-            lineWidth: 2.2,
+            lineWidth: 1.5,
             colors: blendedPalette(warm: Self.backWarm, cool: Self.backCool),
             fillAlpha: 0.16 + smoothedLevel * 0.12,
             glowColor: nil
@@ -277,7 +277,7 @@ private final class DictationWaveformView: NSView {
             frequency: 3.2,
             phaseOffset: phase * 1.15 + 1.1,
             harmonicWeight: 0.42 + smoothedDetail * 0.40,
-            lineWidth: 2.0,
+            lineWidth: 1.35,
             colors: blendedPalette(warm: Self.midWarm, cool: Self.midCool),
             fillAlpha: 0.09,
             glowColor: nil
@@ -293,7 +293,7 @@ private final class DictationWaveformView: NSView {
             frequency: 2.6,
             phaseOffset: phase * 1.45,
             harmonicWeight: 0.25 + smoothedDetail * 0.45,
-            lineWidth: 2.4,
+            lineWidth: 1.6,
             colors: blendedPalette(warm: Self.heroWarm, cool: Self.heroCool),
             fillAlpha: 0,
             glowColor: heroGlow
@@ -396,7 +396,7 @@ private final class DictationWaveformView: NSView {
 
         ctx.saveGState()
         if let glowColor {
-            ctx.setShadow(offset: .zero, blur: 7, color: glowColor)
+            ctx.setShadow(offset: .zero, blur: 5, color: glowColor)
         }
         ctx.addPath(path)
         ctx.setLineWidth(lineWidth)
@@ -429,13 +429,13 @@ private final class DictationWaveformView: NSView {
 
 @MainActor
 final class DictationOverlayPanel {
-    private var panel: NSPanel?
-    private let waveformView = DictationWaveformView(frame: NSRect(x: 0, y: 0, width: 168, height: 42))
+    private(set) var panel: NSPanel?
+    private let waveformView = DictationWaveformView(frame: NSRect(origin: .zero, size: DictationOverlayPanel.wavePillSize))
     private let messageLabel = NSTextField(labelWithString: "")
     private var hideTimer: DispatchWorkItem?
     private var presentGeneration: UInt64 = 0
 
-    private let wavePillSize = NSSize(width: 168, height: 42)
+    static let wavePillSize = NSSize(width: 112, height: 28)
     private let messagePillSize = NSSize(width: 340, height: 42)
 
     func showListening() {
@@ -447,7 +447,7 @@ final class DictationOverlayPanel {
         waveformView.isHidden = false
         waveformView.setMode(.listening)
 
-        resizeAndPosition(panel, to: wavePillSize)
+        resizeAndPosition(panel, to: Self.wavePillSize)
         presentPanel(panel)
     }
 
@@ -464,7 +464,7 @@ final class DictationOverlayPanel {
         waveformView.isHidden = false
         waveformView.setMode(.transcribing)
 
-        resizeAndPosition(panel, to: wavePillSize)
+        resizeAndPosition(panel, to: Self.wavePillSize)
         presentPanel(panel)
     }
 
@@ -531,7 +531,7 @@ final class DictationOverlayPanel {
         }
 
         let newPanel = NSPanel(
-            contentRect: NSRect(origin: .zero, size: wavePillSize),
+            contentRect: NSRect(origin: .zero, size: Self.wavePillSize),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -543,15 +543,15 @@ final class DictationOverlayPanel {
         newPanel.ignoresMouseEvents = true
         newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
 
-        let container = NSVisualEffectView(frame: NSRect(origin: .zero, size: wavePillSize))
+        let container = NSVisualEffectView(frame: NSRect(origin: .zero, size: Self.wavePillSize))
         container.material = .hudWindow
         container.blendingMode = .behindWindow
         container.state = .active
         container.wantsLayer = true
-        container.layer?.cornerRadius = wavePillSize.height / 2
+        container.layer?.cornerRadius = Self.wavePillSize.height / 2
         container.layer?.masksToBounds = true
-        container.layer?.borderWidth = 1
-        container.layer?.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
+        container.layer?.borderWidth = 0
+        container.layer?.borderColor = nil
 
         waveformView.translatesAutoresizingMaskIntoConstraints = false
 
@@ -583,6 +583,7 @@ final class DictationOverlayPanel {
     }
 
     private func resizeAndPosition(_ panel: NSPanel, to size: NSSize) {
+        panel.contentView?.layer?.cornerRadius = size.height / 2
         let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) })
             ?? NSScreen.main
             ?? NSScreen.screens.first

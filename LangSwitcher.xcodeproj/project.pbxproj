@@ -106,9 +106,11 @@
 		E10000010000000000000151 /* WhisperDictationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000151 /* WhisperDictationEngine.swift */; };
 		E10000010000000000000155 /* ParakeetDictationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000155 /* ParakeetDictationEngine.swift */; };
 		E10000010000000000000156 /* TinyASRDictationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000156 /* TinyASRDictationEngine.swift */; };
+		E1000001000000000000015E /* DictationMixedTextProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000015E /* DictationMixedTextProcessor.swift */; };
 		E10000010000000000000152 /* SpeechAnalyzerDictationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000152 /* SpeechAnalyzerDictationEngine.swift */; };
 		E1000001000000000000006E /* ObjCExceptionCatcher.m in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000006E /* ObjCExceptionCatcher.m */; };
 		E1000001000000000000014B /* DictationServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000014B /* DictationServiceTests.swift */; };
+		E1000001000000000000015F /* DictationMixedTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000015F /* DictationMixedTextTests.swift */; };
 		E1000001000000000000014D /* ClipboardContextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000014D /* ClipboardContextTests.swift */; };
 		E1000001000000000000014A /* AppOverridesManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000014A /* AppOverridesManagerTests.swift */; };
 		E10000010000000000000059 /* CompletionStatsTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000059 /* CompletionStatsTracker.swift */; };
@@ -311,10 +313,12 @@
 		E10000020000000000000151 /* WhisperDictationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhisperDictationEngine.swift; sourceTree = "<group>"; };
 		E10000020000000000000155 /* ParakeetDictationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParakeetDictationEngine.swift; sourceTree = "<group>"; };
 		E10000020000000000000156 /* TinyASRDictationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TinyASRDictationEngine.swift; sourceTree = "<group>"; };
+		E1000002000000000000015E /* DictationMixedTextProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationMixedTextProcessor.swift; sourceTree = "<group>"; };
 		E10000020000000000000152 /* SpeechAnalyzerDictationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechAnalyzerDictationEngine.swift; sourceTree = "<group>"; };
 		E1000002000000000000006E /* ObjCExceptionCatcher.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ObjCExceptionCatcher.m; sourceTree = "<group>"; };
 		E1000002000000000000006F /* ObjCExceptionCatcher.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ObjCExceptionCatcher.h; sourceTree = "<group>"; };
 		E1000002000000000000014B /* DictationServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationServiceTests.swift; sourceTree = "<group>"; };
+		E1000002000000000000015F /* DictationMixedTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationMixedTextTests.swift; sourceTree = "<group>"; };
 		E1000002000000000000014D /* ClipboardContextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardContextTests.swift; sourceTree = "<group>"; };
 		E1000002000000000000014A /* AppOverridesManagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppOverridesManagerTests.swift; sourceTree = "<group>"; };
 		E10000030000000000000001 /* Dopishi.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Dopishi.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -481,6 +485,7 @@
 				E10000020000000000000151 /* WhisperDictationEngine.swift */,
 				E10000020000000000000155 /* ParakeetDictationEngine.swift */,
 				E10000020000000000000156 /* TinyASRDictationEngine.swift */,
+				E1000002000000000000015E /* DictationMixedTextProcessor.swift */,
 				E10000020000000000000152 /* SpeechAnalyzerDictationEngine.swift */,
 				E1000002000000000000006E /* ObjCExceptionCatcher.m */,
 				E1000002000000000000006F /* ObjCExceptionCatcher.h */,
@@ -579,6 +584,7 @@
 				E10000020000000000000148 /* ExtractionCacheTests.swift */,
 				E10000020000000000000149 /* TerminalExtractionTests.swift */,
 				E1000002000000000000014B /* DictationServiceTests.swift */,
+				E1000002000000000000015F /* DictationMixedTextTests.swift */,
 				E1000002000000000000014D /* ClipboardContextTests.swift */,
 				E1000002000000000000014A /* AppOverridesManagerTests.swift */,
 			);
@@ -801,6 +807,7 @@
 				E10000010000000000000151 /* WhisperDictationEngine.swift in Sources */,
 				E10000010000000000000155 /* ParakeetDictationEngine.swift in Sources */,
 				E10000010000000000000156 /* TinyASRDictationEngine.swift in Sources */,
+				E1000001000000000000015E /* DictationMixedTextProcessor.swift in Sources */,
 				E10000010000000000000152 /* SpeechAnalyzerDictationEngine.swift in Sources */,
 				E1000001000000000000006E /* ObjCExceptionCatcher.m in Sources */,
 			);
@@ -852,6 +859,7 @@
 				E10000010000000000000148 /* ExtractionCacheTests.swift in Sources */,
 				E10000010000000000000149 /* TerminalExtractionTests.swift in Sources */,
 				E1000001000000000000014B /* DictationServiceTests.swift in Sources */,
+				E1000001000000000000015F /* DictationMixedTextTests.swift in Sources */,
 				E1000001000000000000014D /* ClipboardContextTests.swift in Sources */,
 				E1000001000000000000014A /* AppOverridesManagerTests.swift in Sources */,
 			);
@@ -992,7 +1000,7 @@
 				CODE_SIGN_ENTITLEMENTS = LangSwitcher/LangSwitcher.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 35;
+				CURRENT_PROJECT_VERSION = 36;
 				DEVELOPMENT_TEAM = VSU327SFT6;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1004,7 +1012,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.5.28;
+				MARKETING_VERSION = 1.5.29;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -1028,7 +1036,7 @@
 				CODE_SIGN_ENTITLEMENTS = LangSwitcher/LangSwitcher.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 35;
+				CURRENT_PROJECT_VERSION = 36;
 				DEVELOPMENT_TEAM = VSU327SFT6;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1040,7 +1048,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.5.28;
+				MARKETING_VERSION = 1.5.29;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -1061,10 +1069,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 35;
+				CURRENT_PROJECT_VERSION = 36;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.5.28;
+				MARKETING_VERSION = 1.5.29;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dopishi.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -1078,10 +1086,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 35;
+				CURRENT_PROJECT_VERSION = 36;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.5.28;
+				MARKETING_VERSION = 1.5.29;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dopishi.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;

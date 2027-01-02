@@ -117,16 +117,22 @@ enum DictationPunctuationGuard {
         guard !origStream.isEmpty, !candStream.isEmpty else { return nil }
 
         let lengthRatio = Double(candStream.count) / Double(origStream.count)
-        guard lengthRatio >= 0.72 && lengthRatio <= 1.28 else { return nil }
+        if lengthRatio >= 0.72 && lengthRatio <= 1.28 {
+            if origStream == candStream {
+                return cleaned
+            }
 
-        if origStream == candStream {
+            let similarity = bigramDiceSimilarity(origStream, candStream)
+            if similarity >= 0.75 {
+                return cleaned
+            }
+        }
+
+        if DictationPhoneticNormalizer.isPhoneticallyConsistent(original: origTrimmed, candidate: cleaned) {
             return cleaned
         }
 
-        let similarity = bigramDiceSimilarity(origStream, candStream)
-        guard similarity >= 0.75 else { return nil }
-
-        return cleaned
+        return nil
     }
 
     private static func normalizedLetterStream(in text: String) -> [Character] {
@@ -459,7 +465,8 @@ enum DictationTextFormatter {
         _ text: String,
         isNewSentence: Bool,
         removeFillers: Bool = false,
-        spokenFormatting: Bool = false
+        spokenFormatting: Bool = false,
+        vocabularyEntries: [DictationTermEntry] = []
     ) -> String {
         var result = text
             .replacingOccurrences(of: "[ \\t]+", with: " ", options: .regularExpression)
@@ -473,6 +480,11 @@ enum DictationTextFormatter {
 
         if spokenFormatting {
             result = applySpokenFormatting(result)
+            guard !result.isEmpty else { return "" }
+        }
+
+        if !vocabularyEntries.isEmpty {
+            result = DictationMixedTextProcessor.applyVocabulary(result, entries: vocabularyEntries)
             guard !result.isEmpty else { return "" }
         }
 
@@ -1410,10 +1422,33 @@ final class DictationService {
             let rawText = latestTranscript
             let localeID = activeLocaleID
             let generation = sessionGeneration
+            let mixedTermsEnabled = SettingsManager.shared.dictationMixedLanguageTerms
+            let activeLangCodes = SettingsManager.shared.enabledLayouts.map(\.languageCode) + [localeID]
+            let preparedText: String
+            let vocabularyHints: [String]
+            if mixedTermsEnabled {
+                preparedText = DictationMixedTextProcessor.applyVocabulary(
+                    rawText,
+                    entries: DictationVocabularyStore.shared.activeEntries(forLanguageCodes: activeLangCodes)
+                )
+                let combinedContext = [sessionBeforeCaret, ScreenContextService.shared.latestCachedContextText]
+                    .compactMap { $0 }
+                    .joined(separator: "\n")
+                let contextTerms = DictationMixedTextProcessor.extractContextTerms(from: combinedContext)
+                vocabularyHints = DictationVocabularyStore.shared.hintTerms(contextTerms: contextTerms)
+            } else {
+                preparedText = rawText
+                vocabularyHints = []
+            }
             overlayPanel.showTranscribing()
 
             let task = Task { @MainActor [weak self] in
-                let polished = await AIInferenceEngine.shared.polishDictationText(rawText, localeID: localeID)
+                let polished = await AIInferenceEngine.shared.polishDictationText(
+                    preparedText,
+                    localeID: localeID,
+                    restoreTerminology: mixedTermsEnabled,
+                    vocabularyHints: vocabularyHints
+                )
                 guard let self, self.sessionGeneration == generation, !Task.isCancelled else { return }
                 self.polishTimeoutWorkItem?.cancel()
                 self.polishTimeoutWorkItem = nil
@@ -1449,11 +1484,16 @@ final class DictationService {
 
         var target = latestTranscript
         if state == .finalizing && didReceiveFinalResult && !target.isEmpty {
+            let activeLangCodes = SettingsManager.shared.enabledLayouts.map(\.languageCode) + [activeLocaleID]
+            let vocabEntries = SettingsManager.shared.dictationMixedLanguageTerms
+                ? DictationVocabularyStore.shared.activeEntries(forLanguageCodes: activeLangCodes)
+                : []
             target = DictationTextFormatter.finalizeTranscript(
                 target,
                 isNewSentence: isNewSentence,
                 removeFillers: SettingsManager.shared.dictationRemoveFillers,
-                spokenFormatting: SettingsManager.shared.dictationSpokenFormatting
+                spokenFormatting: SettingsManager.shared.dictationSpokenFormatting,
+                vocabularyEntries: vocabEntries
             )
         } else {
             target = target.trimmingCharacters(in: .whitespacesAndNewlines)

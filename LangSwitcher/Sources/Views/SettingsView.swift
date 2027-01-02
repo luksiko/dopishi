@@ -402,6 +402,18 @@ struct DictationSettingsTab: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
+                Toggle(l10n.t("dictation.mixedLanguageTerms"), isOn: $settingsManager.dictationMixedLanguageTerms)
+                    .disabled(!settingsManager.dictationEnabled)
+
+                Text(l10n.t("dictation.mixedLanguageTerms.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if settingsManager.dictationMixedLanguageTerms {
+                    DictationVocabularySettingsSection()
+                        .disabled(!settingsManager.dictationEnabled)
+                }
+
                 Toggle(l10n.t("dictation.playSounds"), isOn: $settingsManager.dictationPlaySounds)
                     .disabled(!settingsManager.dictationEnabled)
 
@@ -2124,6 +2136,125 @@ struct UserDictionarySettingsSection: View {
         let trimmed = newWord.trimmingCharacters(in: .whitespacesAndNewlines)
         if userDictionary.learn(trimmed) {
             newWord = ""
+        }
+    }
+}
+
+// MARK: - Dictation Mixed-Language Vocabulary Section
+
+struct DictationVocabularySettingsSection: View {
+    @ObservedObject var vocabularyStore = DictationVocabularyStore.shared
+    @EnvironmentObject var l10n: LocalizationManager
+    @State private var isExpanded = false
+    @State private var newTerm = ""
+    @State private var newVariants = ""
+    @State private var showClearAlert = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(l10n.t("dictation.vocabulary.desc"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 8) {
+                    TextField(l10n.t("dictation.vocabulary.termPlaceholder"), text: $newTerm)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(minWidth: 120)
+                        .onSubmit {
+                            addEntry()
+                        }
+
+                    TextField(l10n.t("dictation.vocabulary.variantsPlaceholder"), text: $newVariants)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit {
+                            addEntry()
+                        }
+
+                    Button(l10n.t("dictation.vocabulary.add")) {
+                        addEntry()
+                    }
+                    .disabled(!vocabularyStore.canAdd(replacement: newTerm))
+                }
+
+                if vocabularyStore.userEntries.isEmpty {
+                    Text(l10n.t("dictation.vocabulary.empty"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 6)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 4) {
+                            ForEach(vocabularyStore.userEntries) { entry in
+                                HStack(spacing: 8) {
+                                    Text(entry.replacement)
+                                        .font(.system(.body, design: .monospaced).weight(.medium))
+                                    if !entry.spokenVariants.isEmpty {
+                                        Text(entry.spokenVariants.joined(separator: ", "))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    Button {
+                                        vocabularyStore.remove(id: entry.id)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Color.secondary.opacity(0.06))
+                                .cornerRadius(4)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 160)
+
+                    HStack {
+                        Spacer()
+                        Button(role: .destructive) {
+                            showClearAlert = true
+                        } label: {
+                            Text(l10n.t("dictation.vocabulary.clearAll"))
+                                .font(.caption)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+            }
+            .padding(.top, 6)
+        } label: {
+            HStack {
+                Text(l10n.t("dictation.vocabulary.title"))
+                Spacer()
+                Text(l10n.t("dictation.vocabulary.count").replacingOccurrences(of: "%d", with: "\(vocabularyStore.userEntries.count)"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .alert(l10n.t("dictation.vocabulary.clearConfirmTitle"), isPresented: $showClearAlert) {
+            Button(l10n.t("common.cancel"), role: .cancel) { }
+            Button(l10n.t("dictation.vocabulary.clearAll"), role: .destructive) {
+                vocabularyStore.removeAll()
+            }
+        } message: {
+            Text(l10n.t("dictation.vocabulary.clearConfirmMessage"))
+        }
+    }
+
+    private func addEntry() {
+        let variants = newVariants
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if vocabularyStore.add(replacement: newTerm, spokenVariants: variants) {
+            newTerm = ""
+            newVariants = ""
         }
     }
 }

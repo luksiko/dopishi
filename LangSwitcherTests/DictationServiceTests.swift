@@ -973,4 +973,18 @@ final class DictationServiceTests: XCTestCase {
         let truncOut = tmpDir.appendingPathComponent("truncated.bin")
         XCTAssertThrowsError(try TinyASRDictationEngine.gunzipFile(from: truncatedURL, to: truncOut))
     }
+
+    func testDictationOverlayPanelSizeAndNoBorder() {
+        let overlay = DictationOverlayPanel()
+        overlay.showListening()
+        defer { overlay.hide() }
+
+        guard let panel = overlay.panel else {
+            XCTFail("Expected dictation overlay panel to be created")
+            return
+        }
+        XCTAssertEqual(panel.frame.size, NSSize(width: 112, height: 28))
+        XCTAssertEqual(panel.contentView?.layer?.borderWidth, 0)
+        XCTAssertEqual(panel.contentView?.layer?.cornerRadius, 14)
+    }
 }

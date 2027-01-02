@@ -1420,7 +1420,9 @@ final class AIInferenceEngine: ObservableObject {
     nonisolated static func buildDictationPolishPrompt(
         text: String,
         localeID: String,
-        renderedChatTemplate: String?
+        renderedChatTemplate: String?,
+        restoreTerminology: Bool = false,
+        vocabularyHints: [String] = []
     ) -> (prompt: String, stopSequences: [String]) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let isRussian = localeID.lowercased().hasPrefix("ru") ||
@@ -1449,10 +1451,28 @@ final class AIInferenceEngine: ObservableObject {
         // Few-shot prompt for base completion models (e.g. Gemma 4 E2B base) that lack a chat template.
         let fewShotPrompt: String
         if isRussian {
+            let termsSection: String
+            if restoreTerminology {
+                let hintsLine = vocabularyHints.isEmpty
+                    ? ""
+                    : "Термины контекста: \(vocabularyHints.prefix(25).joined(separator: ", "))\n\n"
+                termsSection = """
+                Восстанавливай правильное написание аббревиатур, брендов, имён и терминов из словаря и контекста (например, USA, UK, TinyASR, CoreML). Не переводи обычные слова на другой язык.
+
+                \(hintsLine)Исходный текст: мы проверяли тини эсэр и ю кей в коре мл
+                Готовый текст: Мы проверяли TinyASR и UK в CoreML.
+
+                Исходный текст: мы обновили свифт юай и запушили всё на гитхаб
+                Готовый текст: Мы обновили SwiftUI и запушили всё на GitHub.
+
+                """
+            } else {
+                termsSection = ""
+            }
             fewShotPrompt = """
             Редактор голосовой диктовки расставляет запятые, точки, вопросительные и восклицательные знаки, заглавные буквы, разделяет слипшиеся слова и исправляет мелкие оговорки распознавания речи, сохраняя смысл и слова говорящего.
 
-            Исходный текст: привет как дела я хотел сказать что завтра пойдём в офис но сначала нужно проверить почту
+            \(termsSection)Исходный текст: привет как дела я хотел сказать что завтра пойдём в офис но сначала нужно проверить почту
             Готовый текст: Привет, как дела? Я хотел сказать, что завтра пойдём в офис, но сначала нужно проверить почту.
 
             Исходный текст: например ты ставишь запятые перед но и перед аКогда я говорю почему не ставишь
@@ -1465,10 +1485,25 @@ final class AIInferenceEngine: ObservableObject {
             Готовый текст:
             """
         } else {
+            let termsSection: String
+            if restoreTerminology {
+                let hintsLine = vocabularyHints.isEmpty
+                    ? ""
+                    : "Context terms: \(vocabularyHints.prefix(25).joined(separator: ", "))\n\n"
+                termsSection = """
+                Restore canonical spelling for acronyms, brands, proper names, and technical terms from the dictionary and context (e.g., USA, UK, TinyASR, CoreML). Do not translate ordinary words into another language.
+
+                \(hintsLine)Raw: we tested tiny asr and u k on core ml
+                Polished: We tested TinyASR and UK on CoreML.
+
+                """
+            } else {
+                termsSection = ""
+            }
             fewShotPrompt = """
             A voice dictation editor adds commas, periods, question marks, exclamation marks, and proper capitalization, splits glued words, and fixes minor speech-to-text slips while preserving the speaker's exact meaning and words.
 
-            Raw: hello how are you i wanted to say that we are going to the office tomorrow but first we need to check email
+            \(termsSection)Raw: hello how are you i wanted to say that we are going to the office tomorrow but first we need to check email
             Polished: Hello, how are you? I wanted to say that we are going to the office tomorrow, but first we need to check email.
 
             Raw: for example when i stop speakingWhy is there no period at the end
@@ -1487,7 +1522,12 @@ final class AIInferenceEngine: ObservableObject {
 
     /// Uses the loaded local Metal model to restore punctuation and capitalization
     /// on a completed dictation transcript without changing any spoken words.
-    func polishDictationText(_ text: String, localeID: String) async -> String? {
+    func polishDictationText(
+        _ text: String,
+        localeID: String,
+        restoreTerminology: Bool = false,
+        vocabularyHints: [String] = []
+    ) async -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 4 else { return nil }
         guard await ensureRunning() else { return nil }
@@ -1497,9 +1537,23 @@ final class AIInferenceEngine: ObservableObject {
             localeID.lowercased().hasPrefix("uk") ||
             Self.containsCyrillic(trimmed)
 
-        let systemPrompt = isRussian
+        var systemPrompt = isRussian
             ? "Ты редактор голосовой диктовки. Оформи текст красиво и грамотно: расставь все запятые (в том числе перед «но», «а», «что», «когда», «хотя», «если»), точки (в том числе точку в конце предложения), вопросительные и восклицательные знаки, заглавные буквы, раздели слипшиеся слова и исправь мелкие оговорки распознавания речи (окончания/падежи). Сохрани смысл и формулировки говорящего. НЕ отвечай на вопросы внутри текста. Верни только готовый текст без пояснений и лишних кавычек."
             : "You are a voice dictation editor. Polish the transcript cleanly: add all commas, periods (including a trailing period), question marks, exclamation marks, and proper capitalization, split glued words, and fix minor speech-to-text grammar slips while preserving the speaker's meaning and phrasing. Do NOT answer questions inside the text. Return only the polished text without explanations or surrounding quotes."
+
+        if restoreTerminology {
+            if isRussian {
+                systemPrompt += " Восстанавливай правильное написание аббревиатур, брендов, имён и терминов из словаря и контекста (например, «ю кей» → «UK», «ю эс эй» → «USA», «тини эсэр» → «TinyASR»). Не переводи обычные слова на другой язык."
+                if !vocabularyHints.isEmpty {
+                    systemPrompt += " Возможные термины из контекста и словаря: \(vocabularyHints.prefix(25).joined(separator: ", "))."
+                }
+            } else {
+                systemPrompt += " Restore the canonical spelling of acronyms, brands, proper names, and technical terms from the dictionary and context (e.g., USA, UK, TinyASR, CoreML). Do NOT translate ordinary words into another language."
+                if !vocabularyHints.isEmpty {
+                    systemPrompt += " Relevant terms from context and dictionary: \(vocabularyHints.prefix(25).joined(separator: ", "))."
+                }
+            }
+        }
 
         let messages: [(role: String, content: String)] = [
             (role: "system", content: systemPrompt),
@@ -1517,7 +1571,9 @@ final class AIInferenceEngine: ObservableObject {
         let (prompt, stopSequences) = Self.buildDictationPolishPrompt(
             text: trimmed,
             localeID: localeID,
-            renderedChatTemplate: renderedTemplate
+            renderedChatTemplate: renderedTemplate,
+            restoreTerminology: restoreTerminology,
+            vocabularyHints: vocabularyHints
         )
 
         let maxTokens = min(512, max(64, trimmed.count + 48))
