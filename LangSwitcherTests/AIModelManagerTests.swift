@@ -418,5 +418,19 @@ final class AIModelManagerTests: XCTestCase {
             ]
         )
         XCTAssertNil(AIModelManager.validateDownloadedModel(at: modelURL.path, response: gzipResp, expectedSHA256: actualSHA))
+
+        // 7. HuggingFace Xet CDN 64-hex ETag (x-xet-hash, NOT SHA-256) is ignored safely
+        let xetCdnResp = HTTPURLResponse(
+            url: URL(string: "https://us.aws.cdn.hf.co/xet-bridge-us/example/file")!,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: [
+                "Content-Length": "\(payload.count)",
+                "ETag": "\"\(wrongSHA)\""
+            ]
+        )
+        XCTAssertNil(AIModelManager.extractSHA256FromHTTPHeaders(xetCdnResp))
+        XCTAssertNil(AIModelManager.validateDownloadedModel(at: modelURL.path, response: xetCdnResp, expectedSHA256: nil))
+        XCTAssertNil(AIModelManager.validateDownloadedModel(at: modelURL.path, response: xetCdnResp, expectedSHA256: actualSHA))
     }
 }

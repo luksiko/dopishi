@@ -59,6 +59,8 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
     }
     
     private var activeDownloads: [String: ModelDownloadSession] = [:]
+    private nonisolated let redirectedSHA256Lock = NSLock()
+    private nonisolated(unsafe) var redirectedSHA256ByModelID: [String: String] = [:]
     
     private let customModelsDirectory: URL?
     
@@ -217,30 +219,28 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Extract a 64-hex SHA-256 checksum from HuggingFace / CDN response headers if present.
+    /// Extract a 64-hex SHA-256 checksum from HuggingFace's `X-Linked-Etag` header if present.
+    /// Generic CDN `ETag` is intentionally ignored because HuggingFace Xet storage returns a 64-hex
+    /// `x-xet-hash` in `ETag` that is NOT the file's SHA-256 digest.
     nonisolated static func extractSHA256FromHTTPHeaders(_ response: HTTPURLResponse?) -> String? {
-        guard let response else { return nil }
-        let candidates = [
-            response.value(forHTTPHeaderField: "X-Linked-Etag"),
-            response.value(forHTTPHeaderField: "ETag")
-        ]
-        for raw in candidates {
-            guard var value = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
-                continue
-            }
-            if value.hasPrefix("W/") || value.hasPrefix("w/") {
-                value.removeFirst(2)
-            }
-            if value.hasPrefix("\"") && value.hasSuffix("\"") && value.count >= 2 {
-                value.removeFirst()
-                value.removeLast()
-            }
-            let lower = value.lowercased()
-            if lower.count == 64 && lower.unicodeScalars.allSatisfy({
-                ($0.value >= 48 && $0.value <= 57) || ($0.value >= 97 && $0.value <= 102)
-            }) {
-                return lower
-            }
+        guard let response,
+              var value = response.value(forHTTPHeaderField: "X-Linked-Etag")?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty else {
+            return nil
+        }
+        if value.hasPrefix("W/") || value.hasPrefix("w/") {
+            value.removeFirst(2)
+        }
+        if value.hasPrefix("\"") && value.hasSuffix("\"") && value.count >= 2 {
+            value.removeFirst()
+            value.removeLast()
+        }
+        let lower = value.lowercased()
+        if lower.count == 64 && lower.unicodeScalars.allSatisfy({
+            ($0.value >= 48 && $0.value <= 57) || ($0.value >= 97 && $0.value <= 102)
+        }) {
+            return lower
         }
         return nil
     }
@@ -546,7 +546,25 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
     }
     
     // MARK: - URLSessionDownloadDelegate
-    
+
+    nonisolated func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        // Capture HuggingFace's true file SHA-256 from `X-Linked-Etag` on the 302 redirect
+        // before following it to the Xet CDN (which returns an unrelated 64-hex `ETag`).
+        if let sha = Self.extractSHA256FromHTTPHeaders(response) {
+            let modelID = task.taskDescription ?? RecommendedAIModel.defaultModelID
+            redirectedSHA256Lock.lock()
+            redirectedSHA256ByModelID[modelID] = sha
+            redirectedSHA256Lock.unlock()
+        }
+        completionHandler(request)
+    }
+
     nonisolated func urlSession(
         _ session: URLSession,
         downloadTask: URLSessionDownloadTask,
@@ -589,10 +607,13 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
         let model = RecommendedAIModel.model(for: modelID)
         let destination = self.modelFileURL(for: model)
         let httpResponse = downloadTask.response as? HTTPURLResponse
+        redirectedSHA256Lock.lock()
+        let redirectedSHA256 = redirectedSHA256ByModelID.removeValue(forKey: modelID)
+        redirectedSHA256Lock.unlock()
         let validationErrorMessage = Self.validateDownloadedModel(
             at: location.path,
             response: httpResponse,
-            expectedSHA256: model.expectedSHA256
+            expectedSHA256: model.expectedSHA256 ?? redirectedSHA256
         )
 
         var moveError: Error?
@@ -640,6 +661,9 @@ final class AIModelManager: NSObject, ObservableObject, URLSessionDownloadDelega
     ) {
         guard let error = error else { return }
         let modelID = task.taskDescription ?? RecommendedAIModel.defaultModelID
+        redirectedSHA256Lock.lock()
+        redirectedSHA256ByModelID.removeValue(forKey: modelID)
+        redirectedSHA256Lock.unlock()
         session.finishTasksAndInvalidate()
         Task { @MainActor in
             guard let download = self.activeDownloads[modelID], download.session === session else { return }

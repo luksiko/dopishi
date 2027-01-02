@@ -80,19 +80,16 @@ final class SmartPunctuationEngineTests: XCTestCase {
         XCTAssertTrue(shouldInsert)
     }
 
-    func testCommaBeforeMultilingualConjunctions() {
+    func testCommaBeforeCyrillicConjunctionsOnly() {
         // Ukrainian
         XCTAssertTrue(SmartPunctuationEngine.shouldInsertCommaBeforeConjunction(word: "але", precedingText: "хотів "))
-        // English
-        XCTAssertTrue(SmartPunctuationEngine.shouldInsertCommaBeforeConjunction(word: "but", precedingText: "tried "))
-        // German
-        XCTAssertTrue(SmartPunctuationEngine.shouldInsertCommaBeforeConjunction(word: "aber", precedingText: "wollte "))
-        XCTAssertTrue(SmartPunctuationEngine.shouldInsertCommaBeforeConjunction(word: "sondern", precedingText: "nicht so "))
-        // French
-        XCTAssertTrue(SmartPunctuationEngine.shouldInsertCommaBeforeConjunction(word: "mais", precedingText: "voulais "))
-        // Spanish
-        XCTAssertTrue(SmartPunctuationEngine.shouldInsertCommaBeforeConjunction(word: "pero", precedingText: "quería "))
-        XCTAssertTrue(SmartPunctuationEngine.shouldInsertCommaBeforeConjunction(word: "sino", precedingText: "no yo "))
+        // Non-Cyrillic conjunctions must not trigger automatic comma insertion
+        XCTAssertFalse(SmartPunctuationEngine.shouldInsertCommaBeforeConjunction(word: "but", precedingText: "tried "))
+        XCTAssertFalse(SmartPunctuationEngine.shouldInsertCommaBeforeConjunction(word: "aber", precedingText: "wollte "))
+        XCTAssertFalse(SmartPunctuationEngine.shouldInsertCommaBeforeConjunction(word: "sondern", precedingText: "nicht so "))
+        XCTAssertFalse(SmartPunctuationEngine.shouldInsertCommaBeforeConjunction(word: "mais", precedingText: "voulais "))
+        XCTAssertFalse(SmartPunctuationEngine.shouldInsertCommaBeforeConjunction(word: "pero", precedingText: "quería "))
+        XCTAssertFalse(SmartPunctuationEngine.shouldInsertCommaBeforeConjunction(word: "sino", precedingText: "no yo "))
     }
 
     func testDoNotInsertCommaIfAlreadyHasComma() {

@@ -74,6 +74,9 @@ struct AutocompletionKeyRecorderView: View {
             }
             .buttonStyle(.bordered)
         }
+        .onDisappear {
+            stopRecording()
+        }
     }
     
     private var currentKeyDescription: String {

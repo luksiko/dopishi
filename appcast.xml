@@ -6,63 +6,29 @@
     <description>Most recent updates for Dopishi</description>
     <language>en</language>
     <item>
-      <title>Dopishi 1.5.26 (Apple Silicon)</title>
-      <pubDate>Tue, 29 Dec 2026 14:31:28 +0500</pubDate>
-      <description><![CDATA[<h2>What's New in Dopishi v1.5.26</h2>
-<h3>Dictation Improvements</h3>
-<ul>
-<li><strong>Local Parakeet v3 Engine</strong>: Added on-device NVIDIA Parakeet TDT 0.6B v3 speech recognition via FluidAudio (CoreML / Apple Neural Engine) with 25-language auto-detection and sub-second latency.</li>
-<li><strong>Silence &amp; Hallucination Filtering</strong>: Added RMS speech-energy gating before Whisper, Parakeet, and SpeechAnalyzer transcription and filtered common subtitle-credit silence hallucinations (Russian &amp; English).</li>
-<li><strong>Filler-Word Removal</strong>: Automatically strips standalone hesitations (<code>um</code>, <code>uh</code>, <code>эээ</code>, <code>ммм</code>, etc.) without using AI, while preserving normal words and single-character <code>а</code>.</li>
-<li><strong>Spoken Formatting</strong>: Converts spoken commands (<code>new line</code>, <code>new paragraph</code>, <code>bullet point</code>, <code>новая строка</code>, <code>новый абзац</code>, <code>пункт списка</code>) into real line breaks, paragraphs, and bullet lists.</li>
-<li><strong>Return to Original App</strong>: Automatically reactivates the app where dictation started if focus changed before pasting.</li>
-<li><strong>Recent Dictations Submenu</strong>: Keeps the last 5 dictations in the menu bar for quick one-click copying.</li>
-<li><strong>Apple Voice Isolation</strong>: Optional macOS voice-processing noise reduction (<code>setVoiceProcessingEnabled</code>) with automatic fallback.</li>
-<li><strong>Idle Model Unloading &amp; Background Preload</strong>: Configurable idle unload timer (<code>Never</code>, <code>2</code>, <code>5</code>, <code>15</code>, <code>30 min</code>) with a warning when unloading is enabled; silently preloads Parakeet/Whisper on launch when set to <code>Never</code>.</li>
-<li><strong>Hybrid Tap-or-Hold Mode &amp; Toggle Tail</strong>: Short tap latches hands-free toggle mode (with a <code>0.35s</code> trailing audio tail on stop), while holding works as push-to-talk.</li>
-</ul>
-<h3>Release Infrastructure</h3>
-<ul>
-<li>Updated release packaging and Sparkle appcast generation to include both ARM64 and Universal enclosures with Ed25519 signing.</li>
-</ul>]]></description>
+      <title>Dopishi 1.5.28 (Apple Silicon)</title>
+      <pubDate>Sat, 02 Jan 2027 08:37:31 +0500</pubDate>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
       <enclosure
-        url="https://github.com/luksiko/dopishi/releases/download/v1.5.26/Dopishi-1.5.26-arm64.zip"
-        sparkle:version="33"
-        sparkle:shortVersionString="1.5.26"
-        length="49060434"
+        url="https://github.com/luksiko/dopishi/releases/download/v1.5.28/Dopishi-1.5.28-arm64.zip"
+        sparkle:version="35"
+        sparkle:shortVersionString="1.5.28"
+        length="48940157"
         type="application/octet-stream"
-        sparkle:edSignature="ZF5d0mAoZfc3dde0s57i3VqBU7sblGz6E8n+m94M6bE6mJv4f/eINevpz8bk2g6EUABfuGudNcG+aqbkHZZaDw==" />
+        sparkle:edSignature="30pgYYUAIVLZF5pSiQhl6xmJlPIwLSBKp2IiI4siGUb0ZbJR3jL+hNJPVVZVCpGZR5ESc1uZB+F2gaLSyjq8CQ==" />
     </item>
     <item>
-      <title>Dopishi 1.5.26</title>
-      <pubDate>Tue, 29 Dec 2026 14:31:28 +0500</pubDate>
-      <description><![CDATA[<h2>What's New in Dopishi v1.5.26</h2>
-<h3>Dictation Improvements</h3>
-<ul>
-<li><strong>Local Parakeet v3 Engine</strong>: Added on-device NVIDIA Parakeet TDT 0.6B v3 speech recognition via FluidAudio (CoreML / Apple Neural Engine) with 25-language auto-detection and sub-second latency.</li>
-<li><strong>Silence &amp; Hallucination Filtering</strong>: Added RMS speech-energy gating before Whisper, Parakeet, and SpeechAnalyzer transcription and filtered common subtitle-credit silence hallucinations (Russian &amp; English).</li>
-<li><strong>Filler-Word Removal</strong>: Automatically strips standalone hesitations (<code>um</code>, <code>uh</code>, <code>эээ</code>, <code>ммм</code>, etc.) without using AI, while preserving normal words and single-character <code>а</code>.</li>
-<li><strong>Spoken Formatting</strong>: Converts spoken commands (<code>new line</code>, <code>new paragraph</code>, <code>bullet point</code>, <code>новая строка</code>, <code>новый абзац</code>, <code>пункт списка</code>) into real line breaks, paragraphs, and bullet lists.</li>
-<li><strong>Return to Original App</strong>: Automatically reactivates the app where dictation started if focus changed before pasting.</li>
-<li><strong>Recent Dictations Submenu</strong>: Keeps the last 5 dictations in the menu bar for quick one-click copying.</li>
-<li><strong>Apple Voice Isolation</strong>: Optional macOS voice-processing noise reduction (<code>setVoiceProcessingEnabled</code>) with automatic fallback.</li>
-<li><strong>Idle Model Unloading &amp; Background Preload</strong>: Configurable idle unload timer (<code>Never</code>, <code>2</code>, <code>5</code>, <code>15</code>, <code>30 min</code>) with a warning when unloading is enabled; silently preloads Parakeet/Whisper on launch when set to <code>Never</code>.</li>
-<li><strong>Hybrid Tap-or-Hold Mode &amp; Toggle Tail</strong>: Short tap latches hands-free toggle mode (with a <code>0.35s</code> trailing audio tail on stop), while holding works as push-to-talk.</li>
-</ul>
-<h3>Release Infrastructure</h3>
-<ul>
-<li>Updated release packaging and Sparkle appcast generation to include both ARM64 and Universal enclosures with Ed25519 signing.</li>
-</ul>]]></description>
+      <title>Dopishi 1.5.28</title>
+      <pubDate>Sat, 02 Jan 2027 08:37:31 +0500</pubDate>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <enclosure
-        url="https://github.com/luksiko/dopishi/releases/download/v1.5.26/Dopishi-1.5.26-universal.zip"
-        sparkle:version="33"
-        sparkle:shortVersionString="1.5.26"
-        length="71025186"
+        url="https://github.com/luksiko/dopishi/releases/download/v1.5.28/Dopishi-1.5.28-universal.zip"
+        sparkle:version="35"
+        sparkle:shortVersionString="1.5.28"
+        length="70883959"
         type="application/octet-stream"
-        sparkle:edSignature="NtUlaxSed//YDfmxgrzcQf9jPBGK0UgDh/LBzvzj5S0cACfFvKMYkjhWpeJIwcr/yAdwbBZgP/qHFCAoY5ohAQ==" />
+        sparkle:edSignature="piIxa6VQaibaKIwqY49VnRozQER06ID03kr9wIRxp+58JY1rfBBroBr1O4pIIBt79qJAZoGaEODZsMUOpaJeDg==" />
     </item>
   </channel>
 </rss>

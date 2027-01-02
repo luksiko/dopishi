@@ -17,6 +17,8 @@
 		E10000010000000000000008 /* TextConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000008 /* TextConverter.swift */; };
 		E10000010000000000000009 /* HotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000009 /* HotkeyManager.swift */; };
 		E10000010000000000000010 /* AccessibilityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000010 /* AccessibilityService.swift */; };
+		E10000010000000000000159 /* AccessibilityService+CaretContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000159 /* AccessibilityService+CaretContext.swift */; };
+		E1000001000000000000015A /* AccessibilityService+VerifiedReplacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000015A /* AccessibilityService+VerifiedReplacement.swift */; };
 		E10000010000000000000011 /* SettingsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000011 /* SettingsManager.swift */; };
 		E10000010000000000000012 /* KeyboardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000012 /* KeyboardLayout.swift */; };
 		E10000010000000000000013 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000013 /* Assets.xcassets */; };
@@ -29,6 +31,9 @@
 		E10000010000000000000020 /* Strings_en.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000020 /* Strings_en.swift */; };
 		E10000010000000000000021 /* Strings_ru.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000021 /* Strings_ru.swift */; };
 		E10000010000000000000022 /* AutoCorrectionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000022 /* AutoCorrectionService.swift */; };
+		E1000001000000000000015B /* AutoCorrectionService+Autocompletion.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000015B /* AutoCorrectionService+Autocompletion.swift */; };
+		E1000001000000000000015C /* AutoCorrectionService+Correction.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000015C /* AutoCorrectionService+Correction.swift */; };
+		E1000001000000000000015D /* AutoCorrectionModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000015D /* AutoCorrectionModels.swift */; };
 		E10000010000000000000023 /* SpellCheckService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000023 /* SpellCheckService.swift */; };
 		E10000010000000000000024 /* LayoutSwitchKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000024 /* LayoutSwitchKey.swift */; };
 		E10000010000000000000025 /* SingleKeyLayoutSwitcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000025 /* SingleKeyLayoutSwitcher.swift */; };
@@ -100,6 +105,7 @@
 		E1000001000000000000006D /* DictationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000006D /* DictationService.swift */; };
 		E10000010000000000000151 /* WhisperDictationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000151 /* WhisperDictationEngine.swift */; };
 		E10000010000000000000155 /* ParakeetDictationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000155 /* ParakeetDictationEngine.swift */; };
+		E10000010000000000000156 /* TinyASRDictationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000156 /* TinyASRDictationEngine.swift */; };
 		E10000010000000000000152 /* SpeechAnalyzerDictationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000152 /* SpeechAnalyzerDictationEngine.swift */; };
 		E1000001000000000000006E /* ObjCExceptionCatcher.m in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000006E /* ObjCExceptionCatcher.m */; };
 		E1000001000000000000014B /* DictationServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000014B /* DictationServiceTests.swift */; };
@@ -152,6 +158,8 @@
 		E10000010000000000000150 /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = E100000D0000000000000003 /* WhisperKit */; };
 		E10000010000000000000153 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = E100000D0000000000000004 /* FluidAudio */; };
 		E10000010000000000000154 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = E100000D0000000000000004 /* FluidAudio */; };
+		E10000010000000000000157 /* TinyASR in Frameworks */ = {isa = PBXBuildFile; productRef = E100000D0000000000000005 /* TinyASR */; };
+		E10000010000000000000158 /* TinyASR in Frameworks */ = {isa = PBXBuildFile; productRef = E100000D0000000000000005 /* TinyASR */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -175,6 +183,8 @@
 		E10000020000000000000008 /* TextConverter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextConverter.swift; sourceTree = "<group>"; };
 		E10000020000000000000009 /* HotkeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyManager.swift; sourceTree = "<group>"; };
 		E10000020000000000000010 /* AccessibilityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityService.swift; sourceTree = "<group>"; };
+		E10000020000000000000159 /* AccessibilityService+CaretContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AccessibilityService+CaretContext.swift"; sourceTree = "<group>"; };
+		E1000002000000000000015A /* AccessibilityService+VerifiedReplacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AccessibilityService+VerifiedReplacement.swift"; sourceTree = "<group>"; };
 		E10000020000000000000011 /* SettingsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsManager.swift; sourceTree = "<group>"; };
 		E10000020000000000000012 /* KeyboardLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardLayout.swift; sourceTree = "<group>"; };
 		E10000020000000000000013 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -187,6 +197,9 @@
 		E10000020000000000000020 /* Strings_en.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Strings_en.swift; sourceTree = "<group>"; };
 		E10000020000000000000021 /* Strings_ru.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Strings_ru.swift; sourceTree = "<group>"; };
 		E10000020000000000000022 /* AutoCorrectionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoCorrectionService.swift; sourceTree = "<group>"; };
+		E1000002000000000000015B /* AutoCorrectionService+Autocompletion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoCorrectionService+Autocompletion.swift"; sourceTree = "<group>"; };
+		E1000002000000000000015C /* AutoCorrectionService+Correction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoCorrectionService+Correction.swift"; sourceTree = "<group>"; };
+		E1000002000000000000015D /* AutoCorrectionModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoCorrectionModels.swift; sourceTree = "<group>"; };
 		E10000020000000000000023 /* SpellCheckService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpellCheckService.swift; sourceTree = "<group>"; };
 		E10000020000000000000024 /* LayoutSwitchKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutSwitchKey.swift; sourceTree = "<group>"; };
 		E10000020000000000000025 /* SingleKeyLayoutSwitcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SingleKeyLayoutSwitcher.swift; sourceTree = "<group>"; };
@@ -297,6 +310,7 @@
 		E1000002000000000000006D /* DictationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationService.swift; sourceTree = "<group>"; };
 		E10000020000000000000151 /* WhisperDictationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhisperDictationEngine.swift; sourceTree = "<group>"; };
 		E10000020000000000000155 /* ParakeetDictationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParakeetDictationEngine.swift; sourceTree = "<group>"; };
+		E10000020000000000000156 /* TinyASRDictationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TinyASRDictationEngine.swift; sourceTree = "<group>"; };
 		E10000020000000000000152 /* SpeechAnalyzerDictationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechAnalyzerDictationEngine.swift; sourceTree = "<group>"; };
 		E1000002000000000000006E /* ObjCExceptionCatcher.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ObjCExceptionCatcher.m; sourceTree = "<group>"; };
 		E1000002000000000000006F /* ObjCExceptionCatcher.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ObjCExceptionCatcher.h; sourceTree = "<group>"; };
@@ -318,6 +332,7 @@
 				E10000010000000000000069 /* Sparkle in Frameworks */,
 				E1000001000000000000014F /* WhisperKit in Frameworks */,
 				E10000010000000000000153 /* FluidAudio in Frameworks */,
+				E10000010000000000000157 /* TinyASR in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -329,6 +344,7 @@
 				E10000010000000000000138 /* Sparkle in Frameworks */,
 				E10000010000000000000150 /* WhisperKit in Frameworks */,
 				E10000010000000000000154 /* FluidAudio in Frameworks */,
+				E10000010000000000000158 /* TinyASR in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -410,9 +426,14 @@
 				E10000020000000000000008 /* TextConverter.swift */,
 				E10000020000000000000009 /* HotkeyManager.swift */,
 				E10000020000000000000010 /* AccessibilityService.swift */,
+				E10000020000000000000159 /* AccessibilityService+CaretContext.swift */,
+				E1000002000000000000015A /* AccessibilityService+VerifiedReplacement.swift */,
 				E10000020000000000000011 /* SettingsManager.swift */,
 				E10000020000000000000017 /* ConversionLogStore.swift */,
 				E10000020000000000000022 /* AutoCorrectionService.swift */,
+				E1000002000000000000015B /* AutoCorrectionService+Autocompletion.swift */,
+				E1000002000000000000015C /* AutoCorrectionService+Correction.swift */,
+				E1000002000000000000015D /* AutoCorrectionModels.swift */,
 				E10000020000000000000023 /* SpellCheckService.swift */,
 				E10000020000000000000025 /* SingleKeyLayoutSwitcher.swift */,
 				E10000020000000000000026 /* AutoCorrectionGate.swift */,
@@ -459,6 +480,7 @@
 				E1000002000000000000006D /* DictationService.swift */,
 				E10000020000000000000151 /* WhisperDictationEngine.swift */,
 				E10000020000000000000155 /* ParakeetDictationEngine.swift */,
+				E10000020000000000000156 /* TinyASRDictationEngine.swift */,
 				E10000020000000000000152 /* SpeechAnalyzerDictationEngine.swift */,
 				E1000002000000000000006E /* ObjCExceptionCatcher.m */,
 				E1000002000000000000006F /* ObjCExceptionCatcher.h */,
@@ -584,6 +606,7 @@
 				E100000D0000000000000002 /* Sparkle */,
 				E100000D0000000000000003 /* WhisperKit */,
 				E100000D0000000000000004 /* FluidAudio */,
+				E100000D0000000000000005 /* TinyASR */,
 			);
 			productName = Dopishi;
 			productReference = E10000030000000000000001 /* Dopishi.app */;
@@ -608,6 +631,7 @@
 				E100000D0000000000000002 /* Sparkle */,
 				E100000D0000000000000003 /* WhisperKit */,
 				E100000D0000000000000004 /* FluidAudio */,
+				E100000D0000000000000005 /* TinyASR */,
 			);
 			productName = LangSwitcherTests;
 			productReference = E10000030000000000000101 /* LangSwitcherTests.xctest */;
@@ -649,6 +673,7 @@
 				E100000C0000000000000002 /* XCRemoteSwiftPackageReference "Sparkle" */,
 				E100000C0000000000000003 /* XCRemoteSwiftPackageReference "WhisperKit" */,
 				E100000C0000000000000004 /* XCRemoteSwiftPackageReference "FluidAudio" */,
+				E100000C0000000000000005 /* XCRemoteSwiftPackageReference "TinyASRSwift" */,
 			);
 			targets = (
 				E10000060000000000000001 /* LangSwitcher */,
@@ -690,6 +715,8 @@
 				E10000010000000000000008 /* TextConverter.swift in Sources */,
 				E10000010000000000000009 /* HotkeyManager.swift in Sources */,
 				E10000010000000000000010 /* AccessibilityService.swift in Sources */,
+				E10000010000000000000159 /* AccessibilityService+CaretContext.swift in Sources */,
+				E1000001000000000000015A /* AccessibilityService+VerifiedReplacement.swift in Sources */,
 				E10000010000000000000011 /* SettingsManager.swift in Sources */,
 				E10000010000000000000012 /* KeyboardLayout.swift in Sources */,
 				E10000010000000000000014 /* HotkeyRecorderView.swift in Sources */,
@@ -701,6 +728,9 @@
 				E10000010000000000000020 /* Strings_en.swift in Sources */,
 				E10000010000000000000021 /* Strings_ru.swift in Sources */,
 				E10000010000000000000022 /* AutoCorrectionService.swift in Sources */,
+				E1000001000000000000015B /* AutoCorrectionService+Autocompletion.swift in Sources */,
+				E1000001000000000000015C /* AutoCorrectionService+Correction.swift in Sources */,
+				E1000001000000000000015D /* AutoCorrectionModels.swift in Sources */,
 				E10000010000000000000023 /* SpellCheckService.swift in Sources */,
 				E10000010000000000000024 /* LayoutSwitchKey.swift in Sources */,
 				E10000010000000000000025 /* SingleKeyLayoutSwitcher.swift in Sources */,
@@ -770,6 +800,7 @@
 				E1000001000000000000006D /* DictationService.swift in Sources */,
 				E10000010000000000000151 /* WhisperDictationEngine.swift in Sources */,
 				E10000010000000000000155 /* ParakeetDictationEngine.swift in Sources */,
+				E10000010000000000000156 /* TinyASRDictationEngine.swift in Sources */,
 				E10000010000000000000152 /* SpeechAnalyzerDictationEngine.swift in Sources */,
 				E1000001000000000000006E /* ObjCExceptionCatcher.m in Sources */,
 			);
@@ -961,7 +992,7 @@
 				CODE_SIGN_ENTITLEMENTS = LangSwitcher/LangSwitcher.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 35;
 				DEVELOPMENT_TEAM = VSU327SFT6;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -973,11 +1004,12 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.5.26;
+				MARKETING_VERSION = 1.5.28;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
 					"llama",
+					"-Wl,-dead_strip",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.dopishi.app;
 				PRODUCT_NAME = Dopishi;
@@ -996,7 +1028,7 @@
 				CODE_SIGN_ENTITLEMENTS = LangSwitcher/LangSwitcher.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 35;
 				DEVELOPMENT_TEAM = VSU327SFT6;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1008,11 +1040,12 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.5.26;
+				MARKETING_VERSION = 1.5.28;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
 					"llama",
+					"-Wl,-dead_strip",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.dopishi.app;
 				PRODUCT_NAME = Dopishi;
@@ -1028,10 +1061,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 35;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.5.26;
+				MARKETING_VERSION = 1.5.28;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dopishi.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -1045,10 +1078,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 35;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.5.26;
+				MARKETING_VERSION = 1.5.28;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dopishi.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -1122,6 +1155,14 @@
 				minimumVersion = 0.18.8;
 			};
 		};
+		E100000C0000000000000005 /* XCRemoteSwiftPackageReference "TinyASRSwift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/cayde-6/TinyASRSwift";
+			requirement = {
+				kind = exactVersion;
+				version = 0.3.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1144,6 +1185,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = E100000C0000000000000004 /* XCRemoteSwiftPackageReference "FluidAudio" */;
 			productName = FluidAudio;
+		};
+		E100000D0000000000000005 /* TinyASR */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E100000C0000000000000005 /* XCRemoteSwiftPackageReference "TinyASRSwift" */;
+			productName = TinyASR;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

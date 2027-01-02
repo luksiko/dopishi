@@ -272,6 +272,7 @@ enum WhisperLanguagePolicy {
 // MARK: - Dictation Engine Mode
 
 enum DictationEngineMode: String, CaseIterable, Identifiable, Codable {
+    case tinyASR = "tinyASR"
     case appleSpeechAnalyzer = "appleSpeechAnalyzer"
     case system = "system"
     case parakeetV3 = "parakeetV3"
@@ -281,10 +282,6 @@ enum DictationEngineMode: String, CaseIterable, Identifiable, Codable {
 
     var id: String { rawValue }
 
-    /// Language codes that Apple's `SpeechTranscriber` does not natively support in `SpeechAnalyzer`.
-    /// When any enabled layout uses one of these languages, default selection falls back to `.system` (`SFSpeechRecognizer`).
-    static let speechAnalyzerUnsupportedLanguageCodes: Set<String> = ["ru", "uk", "ua", "pl"]
-
     static var isSpeechAnalyzerAvailableOnCurrentOS: Bool {
         if #available(macOS 26.0, *) {
             return SpeechAnalyzerDictationEngine.isAvailable
@@ -292,33 +289,14 @@ enum DictationEngineMode: String, CaseIterable, Identifiable, Codable {
         return false
     }
 
-    /// Prefers macOS 26+ native `SpeechAnalyzer` only when all enabled input languages are supported
-    /// by `SpeechTranscriber`; otherwise falls back to built-in `SFSpeechRecognizer` (`.system`).
-    static var defaultMode: DictationEngineMode {
-        let codes = KeyboardLayoutDetector.getInstalledLayouts().map(\.languageCode)
-        return defaultMode(forLayoutLanguageCodes: codes)
-    }
-
-    static func defaultMode(
-        forLayoutLanguageCodes languageCodes: [String],
-        speechAnalyzerAvailable: Bool = isSpeechAnalyzerAvailableOnCurrentOS
-    ) -> DictationEngineMode {
-        guard speechAnalyzerAvailable else {
-            return .system
-        }
-        let normalized = languageCodes
-            .map { WhisperLanguagePolicy.normalizeLanguageCode($0) }
-            .filter { !$0.isEmpty }
-        guard !normalized.isEmpty else {
-            return .appleSpeechAnalyzer
-        }
-        let allSupported = normalized.allSatisfy { !speechAnalyzerUnsupportedLanguageCodes.contains($0) }
-        return allSupported ? .appleSpeechAnalyzer : .system
-    }
+    /// Recommends TinyASR by default: compact (~36 MB), fast on both Apple Silicon and Intel,
+    /// high accuracy across 75 languages, and gracefully falls back to macOS speech recognition
+    /// until the user downloads the model pack.
+    static var defaultMode: DictationEngineMode { .tinyASR }
 
     var whisperVariant: String? {
         switch self {
-        case .appleSpeechAnalyzer, .system, .parakeetV3: return nil
+        case .tinyASR, .appleSpeechAnalyzer, .system, .parakeetV3: return nil
         case .whisperBase: return "openai_whisper-base"
         case .whisperSmall: return "openai_whisper-small"
         case .whisperLarge: return "openai_whisper-large-v3-v20240930_turbo_632MB"
@@ -328,6 +306,26 @@ enum DictationEngineMode: String, CaseIterable, Identifiable, Codable {
     var isWhisper: Bool { whisperVariant != nil }
 
     var isParakeet: Bool { self == .parakeetV3 }
+
+    var isTinyASR: Bool { self == .tinyASR }
+
+    /// Approximate download/storage size in MB for local speech recognition models.
+    var estimatedSizeMB: Int {
+        switch self {
+        case .tinyASR: return 36
+        case .whisperBase: return 145
+        case .whisperSmall: return 460
+        case .whisperLarge: return 632
+        case .parakeetV3: return 640
+        case .appleSpeechAnalyzer, .system: return 0
+        }
+    }
+
+    /// Only models larger than 500 MB expose and apply automatic idle unloading.
+    /// TinyASR and smaller models (< 500 MB) remain resident by default for instant response.
+    var supportsIdleUnload: Bool {
+        estimatedSizeMB > 500
+    }
 
     var isAvailableOnCurrentOS: Bool {
         if self == .appleSpeechAnalyzer {
@@ -342,6 +340,7 @@ enum DictationEngineMode: String, CaseIterable, Identifiable, Codable {
     @MainActor var displayName: String {
         let l10n = LocalizationManager.shared
         switch self {
+        case .tinyASR: return l10n.t("dictation.engine.tinyASR")
         case .appleSpeechAnalyzer: return l10n.t("dictation.engine.appleSpeechAnalyzer")
         case .system: return l10n.t("dictation.engine.system")
         case .parakeetV3: return l10n.t("dictation.engine.parakeetV3")
@@ -427,7 +426,7 @@ final class WhisperDictationEngine: ObservableObject {
                 let lower = $0.lastPathComponent.lowercased()
                 return lower.contains("large") && lower.contains("turbo")
             }
-        case .appleSpeechAnalyzer, .system, .parakeetV3:
+        case .tinyASR, .appleSpeechAnalyzer, .system, .parakeetV3:
             return false
         }
     }
@@ -569,7 +568,7 @@ final class WhisperDictationEngine: ObservableObject {
                 let lower = $0.lastPathComponent.lowercased()
                 return lower.contains("large") && lower.contains("turbo")
             }
-        case .appleSpeechAnalyzer, .system, .parakeetV3:
+        case .tinyASR, .appleSpeechAnalyzer, .system, .parakeetV3:
             filtered = []
         }
 

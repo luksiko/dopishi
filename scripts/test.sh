@@ -8,6 +8,7 @@ exec xcodebuild test \
   -scheme LangSwitcher \
   -destination 'platform=macOS' \
   -derivedDataPath "$project_root/build/tests" \
+  -enableCodeCoverage NO \
   CODE_SIGN_IDENTITY="-" \
   CODE_SIGNING_REQUIRED=NO \
   CODE_SIGNING_ALLOWED=YES \

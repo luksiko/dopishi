@@ -21,7 +21,11 @@ fi
 
 SIGN_ARGS=(--force --sign "$SIGNING_IDENTITY")
 if [[ "$SIGNING_IDENTITY" != "-" ]]; then
-    SIGN_ARGS+=(--options runtime --timestamp)
+    if [[ "${DOPISHI_SIGN_TIMESTAMP:-auto}" == "none" ]]; then
+        SIGN_ARGS+=(--options runtime --timestamp=none)
+    else
+        SIGN_ARGS+=(--options runtime --timestamp)
+    fi
 fi
 
 if [[ -d "$APP_PATH/Contents/Frameworks" ]]; then

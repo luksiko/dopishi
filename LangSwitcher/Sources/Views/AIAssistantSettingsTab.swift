@@ -851,13 +851,15 @@ struct AIAssistantSettingsTab: View {
 
     private var diskUsageSummaryText: String? {
         let llmBytes = WhisperDictationEngine.directorySizeBytes(at: modelManager.modelsDirectoryURL)
+        let tinyASRBytes = TinyASRDictationEngine.shared.downloadedModelsSizeBytes
         let whisperBytes = WhisperDictationEngine.shared.downloadedModelsSizeBytes
         let parakeetBytes = ParakeetDictationEngine.shared.downloadedModelsSizeBytes
-        let totalBytes = llmBytes + whisperBytes + parakeetBytes
+        let totalBytes = llmBytes + tinyASRBytes + whisperBytes + parakeetBytes
         guard totalBytes > 0 else { return nil }
         let summary = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
         var parts: [String] = []
         if llmBytes > 0 { parts.append("AI: \(ByteCountFormatter.string(fromByteCount: llmBytes, countStyle: .file))") }
+        if tinyASRBytes > 0 { parts.append("TinyASR: \(ByteCountFormatter.string(fromByteCount: tinyASRBytes, countStyle: .file))") }
         if whisperBytes > 0 { parts.append("Whisper: \(ByteCountFormatter.string(fromByteCount: whisperBytes, countStyle: .file))") }
         if parakeetBytes > 0 { parts.append("Parakeet: \(ByteCountFormatter.string(fromByteCount: parakeetBytes, countStyle: .file))") }
         let detail = parts.count > 1 ? "\(summary) (\(parts.joined(separator: " · ")))" : summary

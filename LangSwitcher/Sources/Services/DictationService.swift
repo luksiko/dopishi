@@ -2,6 +2,43 @@ import Foundation
 import AppKit
 import AVFoundation
 import Speech
+import os
+
+// MARK: - Dictation Diagnostics Log (metadata only, no transcript text)
+
+enum DictationDiagnosticsLog {
+    private static let lock = NSLock()
+    private static let maxBytes: UInt64 = 64 * 1024
+
+    private static var logURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/Dopishi", isDirectory: true)
+            .appendingPathComponent("dictation.log")
+    }
+
+    static func append(_ message: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        let url = logURL
+        let dir = url.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+           let size = attrs[.size] as? UInt64, size > maxBytes {
+            try? FileManager.default.removeItem(at: url)
+        }
+        let ts = ISO8601DateFormatter().string(from: Date())
+        let line = "[\(ts)] \(message)\n"
+        guard let data = line.data(using: .utf8) else { return }
+        if FileManager.default.fileExists(atPath: url.path),
+           let handle = try? FileHandle(forWritingTo: url) {
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: data)
+            try? handle.close()
+        } else {
+            FileManager.default.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600])
+        }
+    }
+}
 
 // MARK: - Dictation Activation Mode
 
@@ -606,6 +643,7 @@ enum DictationDelta {
 @MainActor
 final class DictationService {
     static let shared = DictationService()
+    private static let logger = Logger(subsystem: "com.dopishi.app", category: "Dictation")
     static let maxRecentDictations = 5
     static let recentDictationsChangedNotification = Notification.Name("dictationRecentDictationsChanged")
     static let toggleStopTailDuration: TimeInterval = 0.35
@@ -666,9 +704,34 @@ final class DictationService {
     private var lastCommittedSession: LastCommittedSession?
     private var streams: [RecognitionStream] = []
     private let whisperAccumulator = WhisperAudioAccumulator()
-    private var isUsingWhisperSession = false
-    private var isUsingParakeetSession = false
-    private var isUsingSpeechAnalyzerSession = false
+    private enum ActiveSessionBackend: Equatable {
+        case tinyASR
+        case parakeet
+        case whisper
+        case speechAnalyzer
+        case system
+
+        var recordsPCMBuffer: Bool { self != .system }
+        var needsSpeechPermission: Bool { self == .system }
+    }
+
+    private func resolveActiveBackend(for mode: DictationEngineMode) -> ActiveSessionBackend {
+        if mode.isTinyASR && TinyASRDictationEngine.shared.hasAvailableModel {
+            return .tinyASR
+        }
+        if mode.isParakeet && ParakeetDictationEngine.shared.hasAvailableModel {
+            return .parakeet
+        }
+        if mode.isWhisper && WhisperDictationEngine.shared.hasAvailableModel {
+            return .whisper
+        }
+        if mode == .appleSpeechAnalyzer, #available(macOS 26.0, *), SpeechAnalyzerDictationEngine.isAvailable {
+            return .speechAnalyzer
+        }
+        return .system
+    }
+
+    private var activeSessionBackend: ActiveSessionBackend = .system
     private var whisperTask: Task<Void, Never>?
 
     private var latestTranscript: String = ""
@@ -712,11 +775,19 @@ final class DictationService {
     }
 
     func startDictation(accessibilityService: AccessibilityService) {
-        guard state == .idle else { return }
+        guard state == .idle else {
+            let msg = "Dictation startDictation ignored: state=\(String(describing: self.state))"
+            Self.logger.notice("\(msg, privacy: .public)")
+            DictationDiagnosticsLog.append(msg)
+            return
+        }
         start(accessibilityService: accessibilityService)
     }
 
     func stopDictation(accessibilityService: AccessibilityService, withTail: Bool = false) {
+        let msg = "Dictation stopDictation: state=\(String(describing: self.state)) withTail=\(withTail)"
+        Self.logger.notice("\(msg, privacy: .public)")
+        DictationDiagnosticsLog.append(msg)
         switch state {
         case .starting:
             cancel()
@@ -732,6 +803,8 @@ final class DictationService {
         idleUnloadWorkItem?.cancel()
         idleUnloadWorkItem = nil
         guard state == .idle else { return }
+        let mode = SettingsManager.shared.dictationEngineMode
+        guard mode.supportsIdleUnload else { return }
         let minutes = SettingsManager.shared.dictationIdleUnloadMinutes
         guard minutes > 0 else { return }
 
@@ -739,6 +812,7 @@ final class DictationService {
             Task { @MainActor [weak self] in
                 guard let self, self.state == .idle else { return }
                 self.idleUnloadWorkItem = nil
+                TinyASRDictationEngine.shared.unload()
                 ParakeetDictationEngine.shared.unload()
                 WhisperDictationEngine.shared.unload()
                 NSLog("[LangSwitcher] Dictation: unloaded local ASR models after %dm idle", minutes)
@@ -755,8 +829,8 @@ final class DictationService {
         idleUnloadMinutes: Int
     ) -> Bool {
         dictationEnabled &&
-            (engineMode.isParakeet || engineMode.isWhisper) &&
-            idleUnloadMinutes == 0
+            (engineMode.isTinyASR || engineMode.isParakeet || engineMode.isWhisper) &&
+            (!engineMode.supportsIdleUnload || idleUnloadMinutes == 0)
     }
 
     /// Silently preloads the selected local ASR model in the background on launch so the first
@@ -773,7 +847,10 @@ final class DictationService {
 
         let mode = settings.dictationEngineMode
         Task { @MainActor in
-            if mode.isParakeet, ParakeetDictationEngine.shared.hasAvailableModel {
+            if mode.isTinyASR, TinyASRDictationEngine.shared.hasAvailableModel {
+                NSLog("[LangSwitcher] Dictation: preloading TinyASR in background")
+                _ = await TinyASRDictationEngine.shared.ensureLoaded()
+            } else if mode.isParakeet, ParakeetDictationEngine.shared.hasAvailableModel {
                 NSLog("[LangSwitcher] Dictation: preloading Parakeet v3 in background")
                 _ = await ParakeetDictationEngine.shared.ensureLoaded()
             } else if mode.isWhisper, WhisperDictationEngine.shared.hasAvailableModel {
@@ -820,9 +897,7 @@ final class DictationService {
         whisperTask?.cancel()
         whisperTask = nil
         whisperAccumulator.reset()
-        isUsingWhisperSession = false
-        isUsingParakeetSession = false
-        isUsingSpeechAnalyzerSession = false
+        activeSessionBackend = .system
         teardownAudioAndRecognition()
         latestTranscript = ""
         insertedTranscript = ""
@@ -852,17 +927,8 @@ final class DictationService {
         sessionGeneration &+= 1
         let generation = sessionGeneration
         state = .starting
-        let mode = SettingsManager.shared.dictationEngineMode
-        let useParakeet = mode.isParakeet && ParakeetDictationEngine.shared.hasAvailableModel
-        let useWhisper = !useParakeet && mode.isWhisper && WhisperDictationEngine.shared.hasAvailableModel
-        let useSpeechAnalyzer: Bool
-        if !useParakeet, !useWhisper, mode == .appleSpeechAnalyzer, #available(macOS 26.0, *), SpeechAnalyzerDictationEngine.isAvailable {
-            useSpeechAnalyzer = true
-        } else {
-            useSpeechAnalyzer = false
-        }
-        let needsSpeechPermission = !useParakeet && !useWhisper && !useSpeechAnalyzer
-        requestPermissionsIfNeeded(requireSpeechRecognition: needsSpeechPermission) { [weak self] granted in
+        let backend = resolveActiveBackend(for: SettingsManager.shared.dictationEngineMode)
+        requestPermissionsIfNeeded(requireSpeechRecognition: backend.needsSpeechPermission) { [weak self] granted in
             guard let self, self.sessionGeneration == generation else { return }
             guard granted else {
                 NSLog("[LangSwitcher] Dictation: microphone or speech recognition permission denied")
@@ -880,16 +946,8 @@ final class DictationService {
         teardownAudioAndRecognition()
         whisperAccumulator.reset()
 
-        let mode = SettingsManager.shared.dictationEngineMode
-        let useParakeet = mode.isParakeet && ParakeetDictationEngine.shared.hasAvailableModel
-        let useWhisper = !useParakeet && mode.isWhisper && WhisperDictationEngine.shared.hasAvailableModel
-        let useSpeechAnalyzer: Bool
-        if !useParakeet, !useWhisper, mode == .appleSpeechAnalyzer, #available(macOS 26.0, *), SpeechAnalyzerDictationEngine.isAvailable {
-            useSpeechAnalyzer = true
-        } else {
-            useSpeechAnalyzer = false
-        }
-        let recordsPCMBuffer = useParakeet || useWhisper || useSpeechAnalyzer
+        let backend = resolveActiveBackend(for: SettingsManager.shared.dictationEngineMode)
+        let recordsPCMBuffer = backend.recordsPCMBuffer
         var createdStreams: [RecognitionStream] = []
 
         if !recordsPCMBuffer {
@@ -923,24 +981,8 @@ final class DictationService {
         self.audioEngine = engine
         var formatValid = false
         var setupError: NSError?
-        let useVoiceIsolation = SettingsManager.shared.dictationVoiceIsolation
         let setupSucceeded = LSRunCatchingObjCException({
             let inputNode = engine.inputNode
-            if useVoiceIsolation {
-                var vpObjCError: NSError?
-                var vpSwiftError: Error?
-                let vpOK = LSRunCatchingObjCException({
-                    do {
-                        try inputNode.setVoiceProcessingEnabled(true)
-                    } catch {
-                        vpSwiftError = error
-                    }
-                }, &vpObjCError)
-                if !vpOK || vpSwiftError != nil {
-                    let reason = vpObjCError?.localizedDescription ?? vpSwiftError?.localizedDescription ?? "unknown"
-                    NSLog("[LangSwitcher] Dictation: voice isolation unavailable, falling back to normal input: \(reason)")
-                }
-            }
             let recordingFormat = inputNode.outputFormat(forBus: 0)
             guard recordingFormat.sampleRate > 0, recordingFormat.channelCount > 0 else {
                 return
@@ -1037,9 +1079,7 @@ final class DictationService {
         clearLastCommittedSession()
 
         self.streams = createdStreams
-        self.isUsingParakeetSession = useParakeet
-        self.isUsingWhisperSession = useWhisper
-        self.isUsingSpeechAnalyzerSession = useSpeechAnalyzer
+        self.activeSessionBackend = backend
         self.latestTranscript = ""
         self.insertedTranscript = ""
         let primaryLocale = recordsPCMBuffer ? "auto" : (createdStreams.first?.localeID ?? "en-US")
@@ -1055,22 +1095,37 @@ final class DictationService {
         self.activeLocaleID = primaryLocale
         self.pendingAccessibilityService = accessibilityService
         self.startingApplication = NSWorkspace.shared.frontmostApplication
-        let stateLabel = useParakeet ? "parakeet-v3" : (useWhisper ? "whisper-auto" : (useSpeechAnalyzer ? "speech-analyzer" : createdStreams.map(\.localeID).joined(separator: "+")))
+        let stateLabel: String
+        switch backend {
+        case .tinyASR: stateLabel = "tinyasr"
+        case .parakeet: stateLabel = "parakeet-v3"
+        case .whisper: stateLabel = "whisper-auto"
+        case .speechAnalyzer: stateLabel = "speech-analyzer"
+        case .system: stateLabel = createdStreams.map(\.localeID).joined(separator: "+")
+        }
         self.state = .listening(localeID: stateLabel)
 
-        if useParakeet {
+        switch backend {
+        case .tinyASR:
+            let msg = "Dictation start: backend=tinyASR"
+            Self.logger.notice("\(msg, privacy: .public)")
+            DictationDiagnosticsLog.append(msg)
+            Task { @MainActor in
+                _ = await TinyASRDictationEngine.shared.ensureLoaded()
+            }
+        case .parakeet:
             NSLog("[LangSwitcher] Dictation: recording for local Parakeet v3")
             Task { @MainActor in
                 _ = await ParakeetDictationEngine.shared.ensureLoaded()
             }
-        } else if useWhisper {
+        case .whisper:
             NSLog("[LangSwitcher] Dictation: recording for local Whisper (%@)", WhisperDictationEngine.shared.activeModelName ?? "auto")
             Task { @MainActor in
                 _ = await WhisperDictationEngine.shared.ensureLoaded()
             }
-        } else if useSpeechAnalyzer {
+        case .speechAnalyzer:
             NSLog("[LangSwitcher] Dictation: recording for macOS SpeechAnalyzer")
-        } else {
+        case .system:
             NSLog("[LangSwitcher] Dictation: listening via SFSpeechRecognizer fallback \(createdStreams.map(\.localeID))")
         }
         overlayPanel.showListening()
@@ -1201,20 +1256,34 @@ final class DictationService {
                 NSLog("[LangSwitcher] Dictation: removeTap in stopAndInsert threw ObjC exception: \(stopError?.localizedDescription ?? "unknown")")
             }
         }
-        if isUsingParakeetSession || isUsingWhisperSession || isUsingSpeechAnalyzerSession {
+        if activeSessionBackend.recordsPCMBuffer {
             playFeedbackSound(isStart: false)
             let samples = whisperAccumulator.snapshotSamples()
             whisperAccumulator.reset()
-            let useParakeet = isUsingParakeetSession
-            let useWhisper = isUsingWhisperSession
+            let backend = activeSessionBackend
             let enabledLangCodes = SettingsManager.shared.enabledLayouts.map(\.languageCode)
             let localeIDs = DictationCandidateSelector.resolvedLocaleIdentifiers(from: enabledLangCodes)
+            let peak = samples.reduce(Float(0)) { max($0, abs($1)) }
+            let msg = "Dictation stop: backend=\(String(describing: backend)) samples=\(samples.count) peak=\(String(format: "%.4f", peak)) locales=[\(localeIDs.joined(separator: ","))]"
+            Self.logger.notice("\(msg, privacy: .public)")
+            DictationDiagnosticsLog.append(msg)
             let generation = sessionGeneration
             whisperTask?.cancel()
             whisperTask = Task { @MainActor [weak self] in
                 let text: String?
                 var detectedLocale: String?
-                if useParakeet {
+                switch backend {
+                case .tinyASR:
+                    if let result = await TinyASRDictationEngine.shared.transcribe(
+                        samples: samples,
+                        allowedLanguages: localeIDs
+                    ) {
+                        text = result.transcript
+                        detectedLocale = result.localeID
+                    } else {
+                        text = nil
+                    }
+                case .parakeet:
                     if let result = await ParakeetDictationEngine.shared.transcribe(
                         samples: samples,
                         allowedLanguages: localeIDs
@@ -1224,7 +1293,7 @@ final class DictationService {
                     } else {
                         text = nil
                     }
-                } else if useWhisper {
+                case .whisper:
                     if let result = await WhisperDictationEngine.shared.transcribe(
                         samples: samples,
                         allowedLanguages: localeIDs
@@ -1234,15 +1303,16 @@ final class DictationService {
                     } else {
                         text = nil
                     }
-                } else if #available(macOS 26.0, *) {
-                    if WhisperAudioAccumulator.hasSpeechEnergy(samples),
+                case .speechAnalyzer:
+                    if #available(macOS 26.0, *),
+                       WhisperAudioAccumulator.hasSpeechEnergy(samples),
                        let result = await SpeechAnalyzerDictationEngine.transcribe(samples16k: samples, localeIdentifiers: localeIDs) {
                         text = result.transcript
                         detectedLocale = result.localeID
                     } else {
                         text = nil
                     }
-                } else {
+                case .system:
                     text = nil
                 }
                 guard let self, self.sessionGeneration == generation, !Task.isCancelled else { return }
@@ -1472,9 +1542,7 @@ final class DictationService {
         whisperTask?.cancel()
         whisperTask = nil
         whisperAccumulator.reset()
-        isUsingWhisperSession = false
-        isUsingParakeetSession = false
-        isUsingSpeechAnalyzerSession = false
+        activeSessionBackend = .system
 
         let committedText = insertedTranscript
         if SettingsManager.shared.dictationKeepInClipboard && isLiveTypingSession && !committedText.isEmpty {
@@ -1500,7 +1568,9 @@ final class DictationService {
             ))
         }
 
-        NSLog("[LangSwitcher] Dictation: finished (len=\(committedText.count))")
+        let msg = "Dictation finished: len=\(committedText.count)"
+        Self.logger.notice("\(msg, privacy: .public)")
+        DictationDiagnosticsLog.append(msg)
         teardownAudioAndRecognition()
         latestTranscript = ""
         insertedTranscript = ""

@@ -190,13 +190,6 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// When enabled, turns on Apple voice processing on AVAudioEngine input to reduce background noise.
-    @Published var dictationVoiceIsolation: Bool {
-        didSet {
-            defaults.set(dictationVoiceIsolation, forKey: Keys.dictationVoiceIsolation)
-        }
-    }
-
     /// Minutes of idle time before unloading local ASR models from memory. 0 = never unload.
     @Published var dictationIdleUnloadMinutes: Int {
         didSet {
@@ -226,14 +219,30 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// Selected speech recognition backend for dictation (macOS built-in vs local Whisper models).
+    /// Selected speech recognition backend for dictation (TinyASR, macOS built-in, Parakeet, or Whisper).
     @Published var dictationEngineMode: DictationEngineMode {
         didSet {
             defaults.set(dictationEngineMode.rawValue, forKey: Keys.dictationEngineMode)
             guard dictationEngineMode != oldValue else { return }
-            WhisperDictationEngine.shared.unload()
-            if dictationEngineMode.isWhisper {
+            switch oldValue {
+            case .tinyASR:
+                TinyASRDictationEngine.shared.unload()
+            case .parakeetV3:
+                ParakeetDictationEngine.shared.unload()
+            case .whisperBase, .whisperSmall, .whisperLarge:
+                WhisperDictationEngine.shared.unload()
+            case .appleSpeechAnalyzer, .system:
+                break
+            }
+            switch dictationEngineMode {
+            case .tinyASR:
+                TinyASRDictationEngine.shared.refreshDiscoveredModel()
+            case .parakeetV3:
+                ParakeetDictationEngine.shared.refreshDiscoveredModel()
+            case .whisperBase, .whisperSmall, .whisperLarge:
                 WhisperDictationEngine.shared.refreshDiscoveredModel(for: dictationEngineMode)
+            case .appleSpeechAnalyzer, .system:
+                break
             }
         }
     }
@@ -918,7 +927,6 @@ final class SettingsManager: ObservableObject {
         static let dictationRemoveFillers = "dictationRemoveFillers"
         static let dictationSpokenFormatting = "dictationSpokenFormatting"
         static let dictationReturnToApp = "dictationReturnToApp"
-        static let dictationVoiceIsolation = "dictationVoiceIsolation"
         static let dictationIdleUnloadMinutes = "dictationIdleUnloadMinutes"
         static let dictationLiveTyping = "dictationLiveTyping"
         static let dictationAIPunctuation = "dictationAIPunctuation"
@@ -1031,15 +1039,18 @@ final class SettingsManager: ObservableObject {
         self.dictationRemoveFillers = defaults.object(forKey: Keys.dictationRemoveFillers) as? Bool ?? true
         self.dictationSpokenFormatting = defaults.object(forKey: Keys.dictationSpokenFormatting) as? Bool ?? true
         self.dictationReturnToApp = defaults.object(forKey: Keys.dictationReturnToApp) as? Bool ?? true
-        self.dictationVoiceIsolation = defaults.object(forKey: Keys.dictationVoiceIsolation) as? Bool ?? false
-        self.dictationIdleUnloadMinutes = defaults.object(forKey: Keys.dictationIdleUnloadMinutes) as? Int ?? 5
-
         self.dictationLiveTyping = defaults.object(forKey: Keys.dictationLiveTyping) as? Bool ?? false
         self.dictationAIPunctuation = defaults.object(forKey: Keys.dictationAIPunctuation) as? Bool ?? true
         self.dictationKeepInClipboard = defaults.object(forKey: Keys.dictationKeepInClipboard) as? Bool ?? false
 
         let savedDictationEngine = defaults.string(forKey: Keys.dictationEngineMode)
         let resolvedDictationEngine = savedDictationEngine.flatMap { DictationEngineMode(rawValue: $0) }
+        let effectiveDictationEngine = (resolvedDictationEngine?.isAvailableOnCurrentOS == true)
+            ? resolvedDictationEngine!
+            : DictationEngineMode.defaultMode
+        self.dictationEngineMode = effectiveDictationEngine
+        let defaultIdleUnload = effectiveDictationEngine.supportsIdleUnload ? 5 : 0
+        self.dictationIdleUnloadMinutes = defaults.object(forKey: Keys.dictationIdleUnloadMinutes) as? Int ?? defaultIdleUnload
         
         // Fallback hotkey settings (Option+S) for regular mode
         let savedKeyCode = defaults.object(forKey: Keys.hotkeyKeyCode) as? Int
@@ -1196,14 +1207,6 @@ final class SettingsManager: ObservableObject {
             resolvedEnabledLayouts = systemLayouts
         }
         self.enabledLayouts = resolvedEnabledLayouts
-
-        if let resolvedDictationEngine, resolvedDictationEngine.isAvailableOnCurrentOS {
-            self.dictationEngineMode = resolvedDictationEngine
-        } else {
-            self.dictationEngineMode = DictationEngineMode.defaultMode(
-                forLayoutLanguageCodes: resolvedEnabledLayouts.map(\.languageCode)
-            )
-        }
 
         migrateSelectedModelFromQwenIfGemmaAvailable()
         setupInputSourceObservers()

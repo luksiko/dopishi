@@ -327,6 +327,7 @@ struct DictationSettingsTab: View {
     @EnvironmentObject var l10n: LocalizationManager
     @ObservedObject private var whisperEngine = WhisperDictationEngine.shared
     @ObservedObject private var parakeetEngine = ParakeetDictationEngine.shared
+    @ObservedObject private var tinyASREngine = TinyASRDictationEngine.shared
     var openShortcuts: (ShortcutSection) -> Void = { _ in }
 
     @State private var micAuthorized = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
@@ -387,13 +388,6 @@ struct DictationSettingsTab: View {
                 Toggle(l10n.t("dictation.returnToApp"), isOn: $settingsManager.dictationReturnToApp)
                     .disabled(!settingsManager.dictationEnabled)
 
-                Toggle(l10n.t("dictation.voiceIsolation"), isOn: $settingsManager.dictationVoiceIsolation)
-                    .disabled(!settingsManager.dictationEnabled)
-
-                Text(l10n.t("dictation.voiceIsolation.hint"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
                 Toggle(l10n.t("dictation.liveTyping"), isOn: $settingsManager.dictationLiveTyping)
                     .disabled(!settingsManager.dictationEnabled)
 
@@ -439,8 +433,60 @@ struct DictationSettingsTab: View {
                 }
                 .disabled(!settingsManager.dictationEnabled)
 
-                if settingsManager.dictationEngineMode.isParakeet {
-                    parakeetModelStatusCard
+                if settingsManager.dictationEngineMode.isTinyASR {
+                    let missingPacks = tinyASREngine.missingPacks(
+                        forLanguageCodes: settingsManager.enabledLayouts.map(\.languageCode)
+                    )
+                    localASRModelStatusCard(
+                        title: TinyASRDictationEngine.displayTitle,
+                        badgeText: l10n.t("dictation.tinyASR.recommendedBadge"),
+                        state: tinyASRCardState,
+                        downloadingKey: "dictation.tinyASR.downloading",
+                        missingKey: "dictation.tinyASR.missing",
+                        onDownload: { tinyASREngine.downloadModel() },
+                        onCancel: { tinyASREngine.cancelDownload() }
+                    )
+
+                    if tinyASREngine.state.isReady && !missingPacks.isEmpty {
+                        HStack {
+                            Text(missingPacks.joined(separator: ", "))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button(l10n.t("dictation.whisper.download")) {
+                                tinyASREngine.downloadModel()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(!settingsManager.dictationEnabled)
+                        }
+                    }
+
+                    let tinyASRBytes = tinyASREngine.downloadedModelsSizeBytes
+                    if tinyASRBytes > 0 {
+                        HStack {
+                            Text(String(format: l10n.t("models.diskUsage"), ByteCountFormatter.string(fromByteCount: tinyASRBytes, countStyle: .file)))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if !tinyASREngine.state.isBusy {
+                                Button(l10n.t("dictation.tinyASR.delete"), role: .destructive) {
+                                    tinyASREngine.deleteDownloadedModels()
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+                } else if settingsManager.dictationEngineMode.isParakeet {
+                    localASRModelStatusCard(
+                        title: ParakeetDictationEngine.displayTitle,
+                        badgeText: nil,
+                        state: parakeetCardState,
+                        downloadingKey: "dictation.parakeet.downloading",
+                        missingKey: "dictation.parakeet.missing",
+                        onDownload: { parakeetEngine.downloadModel() },
+                        onCancel: { parakeetEngine.cancelDownload() }
+                    )
 
                     let parakeetBytes = parakeetEngine.downloadedModelsSizeBytes
                     if parakeetBytes > 0 {
@@ -485,7 +531,7 @@ struct DictationSettingsTab: View {
                     }
                 }
 
-                if settingsManager.dictationEngineMode.isWhisper || settingsManager.dictationEngineMode.isParakeet {
+                if settingsManager.dictationEngineMode.supportsIdleUnload {
                     Picker(l10n.t("dictation.idleUnload"), selection: $settingsManager.dictationIdleUnloadMinutes) {
                         Text(l10n.t("dictation.idleUnload.never")).tag(0)
                         ForEach([2, 5, 15, 30], id: \.self) { minutes in
@@ -504,13 +550,15 @@ struct DictationSettingsTab: View {
                 dictationBackgroundDownloadStrip
 
                 Text(l10n.t(
-                    settingsManager.dictationEngineMode == .appleSpeechAnalyzer
-                        ? "dictation.engine.appleSpeechAnalyzer.hint"
-                        : (settingsManager.dictationEngineMode == .system
-                            ? "dictation.engine.system.hint"
-                            : (settingsManager.dictationEngineMode == .parakeetV3
-                                ? "dictation.engine.parakeetV3.hint"
-                                : "dictation.whisper.hint"))
+                    settingsManager.dictationEngineMode == .tinyASR
+                        ? "dictation.engine.tinyASR.hint"
+                        : (settingsManager.dictationEngineMode == .appleSpeechAnalyzer
+                            ? "dictation.engine.appleSpeechAnalyzer.hint"
+                            : (settingsManager.dictationEngineMode == .system
+                                ? "dictation.engine.system.hint"
+                                : (settingsManager.dictationEngineMode == .parakeetV3
+                                    ? "dictation.engine.parakeetV3.hint"
+                                    : "dictation.whisper.hint")))
                 ))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -558,6 +606,17 @@ struct DictationSettingsTab: View {
     private func dictationPickerTitle(for mode: DictationEngineMode) -> String {
         let base = mode.displayName
         switch mode {
+        case .tinyASR:
+            switch tinyASREngine.state {
+            case .ready:
+                return "\(base) ✓"
+            case .downloading(let progress):
+                return "\(base) ↓ \(Int(progress * 100))%"
+            case .error:
+                return "\(base) ⚠"
+            case .loading, .notReady:
+                return base
+            }
         case .appleSpeechAnalyzer, .system:
             return base
         case .parakeetV3:
@@ -589,38 +648,23 @@ struct DictationSettingsTab: View {
 
     @ViewBuilder
     private var dictationBackgroundDownloadStrip: some View {
+        if case .downloading(let progress) = tinyASREngine.state,
+           !settingsManager.dictationEngineMode.isTinyASR {
+            backgroundDownloadRow(
+                title: TinyASRDictationEngine.displayTitle,
+                progress: progress,
+                onSelect: { settingsManager.dictationEngineMode = .tinyASR },
+                onCancel: { tinyASREngine.cancelDownload() }
+            )
+        }
         if case .downloading(let progress) = parakeetEngine.state,
            !settingsManager.dictationEngineMode.isParakeet {
-            HStack(spacing: 8) {
-                Image(systemName: "arrow.down.circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.blue)
-                Button {
-                    settingsManager.dictationEngineMode = .parakeetV3
-                } label: {
-                    Text(ParakeetDictationEngine.displayTitle)
-                        .font(.caption)
-                        .fontWeight(.medium)
-                }
-                .buttonStyle(.plain)
-                ProgressView(value: progress, total: 1.0)
-                    .progressViewStyle(.linear)
-                    .frame(maxWidth: 110)
-                Text("\(Int(progress * 100))%")
-                    .font(.caption2)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 4)
-                Button(l10n.t("ai.model.cancelDownload")) {
-                    parakeetEngine.cancelDownload()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color.blue.opacity(0.08))
-            .cornerRadius(8)
+            backgroundDownloadRow(
+                title: ParakeetDictationEngine.displayTitle,
+                progress: progress,
+                onSelect: { settingsManager.dictationEngineMode = .parakeetV3 },
+                onCancel: { parakeetEngine.cancelDownload() }
+            )
         }
 
         if case .downloading(let progress) = whisperEngine.state,
@@ -815,21 +859,103 @@ struct DictationSettingsTab: View {
         }
     }
 
+    private enum LocalASRCardState {
+        case notReady
+        case downloading(Double)
+        case loading
+        case ready
+        case error(String)
+    }
+
+    private var tinyASRCardState: LocalASRCardState {
+        switch tinyASREngine.state {
+        case .notReady: return .notReady
+        case .downloading(let p): return .downloading(p)
+        case .loading: return .loading
+        case .ready: return .ready
+        case .error(let m): return .error(m)
+        }
+    }
+
+    private var parakeetCardState: LocalASRCardState {
+        switch parakeetEngine.state {
+        case .notReady: return .notReady
+        case .downloading(let p): return .downloading(p)
+        case .loading: return .loading
+        case .ready: return .ready
+        case .error(let m): return .error(m)
+        }
+    }
+
     @ViewBuilder
-    private var parakeetModelStatusCard: some View {
+    private func backgroundDownloadRow(
+        title: String,
+        progress: Double,
+        onSelect: @escaping () -> Void,
+        onCancel: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.caption)
+                .foregroundStyle(.blue)
+            Button(action: onSelect) {
+                Text(title)
+                    .font(.caption)
+                    .fontWeight(.medium)
+            }
+            .buttonStyle(.plain)
+            ProgressView(value: progress, total: 1.0)
+                .progressViewStyle(.linear)
+                .frame(maxWidth: 110)
+            Text("\(Int(progress * 100))%")
+                .font(.caption2)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Button(l10n.t("ai.model.cancelDownload"), action: onCancel)
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.blue.opacity(0.08))
+        .cornerRadius(8)
+    }
+
+    @ViewBuilder
+    private func localASRModelStatusCard(
+        title: String,
+        badgeText: String?,
+        state: LocalASRCardState,
+        downloadingKey: String,
+        missingKey: String,
+        onDownload: @escaping () -> Void,
+        onCancel: @escaping () -> Void
+    ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 6) {
-                Text(ParakeetDictationEngine.displayTitle)
+                Text(title)
                     .font(.subheadline)
                     .fontWeight(.semibold)
                     .lineLimit(1)
 
+                if let badgeText {
+                    Text(badgeText)
+                        .font(.caption2)
+                        .fontWeight(.medium)
+                        .foregroundStyle(.blue)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.blue.opacity(0.12))
+                        .clipShape(Capsule())
+                }
+
                 Spacer()
 
-                parakeetStatusBadge
+                localASRStatusBadge(state: state)
             }
 
-            if case .error(let message) = parakeetEngine.state {
+            if case .error(let message) = state {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption)
@@ -845,45 +971,39 @@ struct DictationSettingsTab: View {
                 .cornerRadius(6)
             }
 
-            switch parakeetEngine.state {
+            switch state {
             case .downloading(let progress):
                 VStack(alignment: .leading, spacing: 4) {
                     ProgressView(value: progress, total: 1.0)
                         .progressViewStyle(.linear)
                     HStack {
-                        Text(l10n.t("dictation.parakeet.downloading"))
+                        Text(l10n.t(downloadingKey))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button(l10n.t("ai.model.cancelDownload")) {
-                            parakeetEngine.cancelDownload()
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
+                        Button(l10n.t("ai.model.cancelDownload"), action: onCancel)
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
                     }
                 }
             case .notReady:
                 HStack {
-                    Text(l10n.t("dictation.parakeet.missing"))
+                    Text(l10n.t(missingKey))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button(l10n.t("dictation.whisper.download")) {
-                        parakeetEngine.downloadModel()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(!settingsManager.dictationEnabled)
+                    Button(l10n.t("dictation.whisper.download"), action: onDownload)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(!settingsManager.dictationEnabled)
                 }
             case .error:
                 HStack {
                     Spacer()
-                    Button(l10n.t("ai.model.retryDownload")) {
-                        parakeetEngine.downloadModel()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(!settingsManager.dictationEnabled)
+                    Button(l10n.t("ai.model.retryDownload"), action: onDownload)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(!settingsManager.dictationEnabled)
                 }
             case .loading, .ready:
                 EmptyView()
@@ -895,8 +1015,8 @@ struct DictationSettingsTab: View {
     }
 
     @ViewBuilder
-    private var parakeetStatusBadge: some View {
-        switch parakeetEngine.state {
+    private func localASRStatusBadge(state: LocalASRCardState) -> some View {
+        switch state {
         case .ready:
             HStack(spacing: 4) {
                 Image(systemName: "checkmark.circle.fill")

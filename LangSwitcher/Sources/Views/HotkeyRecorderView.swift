@@ -43,6 +43,9 @@ struct HotkeyRecorderView: View {
                 .tint(isRecording ? .red : .blue)
             }
         }
+        .onDisappear {
+            stopRecording()
+        }
     }
     
     private var currentShortcutDescription: String {
@@ -54,6 +57,12 @@ struct HotkeyRecorderView: View {
     private func startRecording() {
         isRecording = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // Escape cancels recording
+            if event.keyCode == 0x35 {
+                stopRecording()
+                return nil
+            }
+            
             let eventMods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             
             // Require at least one modifier

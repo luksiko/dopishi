@@ -242,7 +242,7 @@ final class AutoCorrectionTests: XCTestCase {
         XCTAssertEqual(LayoutMapper.convertTriggerPunctuation("\n", from: us, to: ruWin), "\n")
     }
 
-    func testEffectiveBackspaceCountHandlesUncommittedPunctuationTrigger() {
+    func testEffectiveBackspaceCountRequiresCommittedPunctuationTrigger() {
         // Editor committed "ckjdj?" -> 6 backspaces
         XCTAssertEqual(
             AccessibilityService.effectiveBackspaceCount(
@@ -252,15 +252,66 @@ final class AutoCorrectionTests: XCTestCase {
             ),
             6
         )
-        // Editor only has "ckjdj" while "?" hasn't settled -> 5 backspaces (must not return nil)
-        XCTAssertEqual(
-            AccessibilityService.effectiveBackspaceCount(
-                text: "ckjdj",
-                selection: CFRange(location: 5, length: 0),
-                expected: "ckjdj?"
-            ),
-            5
-        )
+        // A missing delimiter may be a stale AX snapshot, not an uncommitted key.
+        XCTAssertNil(AccessibilityService.effectiveBackspaceCount(
+            text: "ckjdj",
+            selection: CFRange(location: 5, length: 0),
+            expected: "ckjdj?"
+        ))
+    }
+
+    func testSentenceCapitalizationDoesNotRequireSingleLetterLayoutCandidate() {
+        for word in ["а", "и", "я", "a"] {
+            XCTAssertTrue(AutoCorrectionService.shouldCheckWordForCorrection(
+                word: word, precedingText: "Готово. ", capitalizeSentences: true
+            ))
+            XCTAssertFalse(AutoCorrectionService.shouldCheckWordForCorrection(
+                word: word, precedingText: "Готово. ", capitalizeSentences: false
+            ))
+            XCTAssertEqual(SmartPunctuationEngine.capitalizeAfterSentence(
+                word: word, precedingText: "Готово. "
+            ), word.uppercased())
+        }
+        XCTAssertFalse(AutoCorrectionService.shouldCheckWordForCorrection(
+            word: "а", precedingText: "Вариант ", capitalizeSentences: true
+        ))
+        XCTAssertFalse(AutoCorrectionService.shouldCheckWordForCorrection(
+            word: "а", precedingText: "в г. ", capitalizeSentences: true
+        ))
+        XCTAssertTrue(AutoCorrectionService.shouldCheckWordForCorrection(
+            word: "b", precedingText: "слово ", capitalizeSentences: false
+        ))
+    }
+
+    func testCapitalizationBackspaceFallbackNeverLeavesOriginalInitial() {
+        for (word, delimiter) in [("допиши", " "), ("например", " "), ("теперь", "!"), ("а", " ")] {
+            let prefix = "Готово. "
+            let expected = word + delimiter
+            let replacement = word.prefix(1).uppercased() + word.dropFirst() + delimiter
+            let stale = prefix + word
+            let committed = prefix + expected
+
+            // A stale AX snapshot misses the boundary key even though the actual
+            // editor already contains it. An undercount would leave "дДопиши".
+            XCTAssertNil(AccessibilityService.effectiveBackspaceCount(
+                text: stale, selection: CFRange(location: stale.utf16.count, length: 0), expected: expected
+            ))
+            let count = AccessibilityService.effectiveBackspaceCount(
+                text: committed, selection: CFRange(location: committed.utf16.count, length: 0), expected: expected
+            )
+            XCTAssertEqual(count, expected.count)
+            if let count {
+                XCTAssertEqual(String(committed.dropLast(count)) + replacement, prefix + replacement)
+            }
+            XCTAssertNil(AccessibilityService.effectiveBackspaceCount(
+                text: committed, selection: CFRange(location: committed.utf16.count - expected.utf16.count, length: expected.utf16.count),
+                expected: expected
+            ))
+            let largerWord = prefix + "д" + expected
+            XCTAssertNil(AccessibilityService.effectiveBackspaceCount(
+                text: largerWord, selection: CFRange(location: largerWord.utf16.count, length: 0), expected: expected
+            ))
+        }
     }
 
     func testSingleLetterCyrillicContextCandidate() {
@@ -440,6 +491,8 @@ final class AutoCorrectionTests: XCTestCase {
             XCTFail("Failed to create test CGEvents")
             return
         }
+        enterDown.flags = []
+        escDown.flags = []
 
         // Simulate Space/punctuation setting awaitingBoundaryCheck before async check completes
         service.setAwaitingBoundaryCheckForTesting(true)
@@ -1764,6 +1817,202 @@ final class AuxiliaryHUDInterceptionTests: XCTestCase {
         XCTAssertNil(service.pendingRevertCorrection)
     }
 
+    func testMouseDownClearsPendingRevertAndPreventsCrossFieldUndo() throws {
+        UserDictionary.shared.removeAll()
+        defer { UserDictionary.shared.removeAll() }
+
+        let settings = SettingsManager.shared
+        let service = AutoCorrectionService(
+            settingsManager: settings,
+            textConverter: TextConverter(settingsManager: settings)
+        )
+        defer { service.stop() }
+
+        service.recordAppliedCorrection(
+            originalWord: "прошка",
+            replacedWord: "крошка",
+            fullExpected: "прошка ",
+            fullReplacement: "крошка "
+        )
+        XCTAssertNotNil(service.pendingRevertCorrection)
+
+        // Clicking elsewhere clears pendingRevertCorrection and recentTextBuffer
+        service.handleMouseDown()
+        XCTAssertNil(service.pendingRevertCorrection)
+
+        // Backspace in an empty/new field must not trigger revert or learn the word
+        let backspaceDown = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x33, keyDown: true))
+        backspaceDown.flags = []
+        XCTAssertFalse(service.interceptCompletionKeyEvent(backspaceDown))
+        XCTAssertFalse(UserDictionary.shared.contains("прошка"))
+
+        // Option+Z in an empty/new field must also not revert when neither buffer nor AX context matches
+        let optZDown = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x06, keyDown: true))
+        optZDown.flags = [.maskAlternate]
+        XCTAssertFalse(service.interceptCompletionKeyEvent(optZDown))
+        XCTAssertFalse(UserDictionary.shared.contains("прошка"))
+    }
+
+    func testStopClearsPendingRevertAndLastAutoCorrection() {
+        let settings = SettingsManager.shared
+        let service = AutoCorrectionService(
+            settingsManager: settings,
+            textConverter: TextConverter(settingsManager: settings)
+        )
+
+        service.recordAppliedCorrection(
+            originalWord: "прошка",
+            replacedWord: "крошка",
+            fullExpected: "прошка ",
+            fullReplacement: "крошка "
+        )
+        XCTAssertNotNil(service.pendingRevertCorrection)
+        XCTAssertNotNil(service.lastAutoCorrection)
+
+        service.stop()
+        XCTAssertNil(service.pendingRevertCorrection)
+        XCTAssertNil(service.lastAutoCorrection)
+    }
+
+    func testQueuedLetterCannotReleaseLaterSpaceBoundary() async throws {
+        let settings = SettingsManager.shared
+        let previous = settings.temporaryPauseUntil
+        defer { settings.temporaryPauseUntil = previous }
+        settings.pauseTemporarily(minutes: 5)
+        let service = AutoCorrectionService(settingsManager: settings, textConverter: TextConverter(settingsManager: settings))
+        defer { service.stop() }
+        let letter = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x1F, keyDown: true))
+        service.handleKeyEvent(letter)
+        service.setAwaitingBoundaryCheckForTesting(true)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertTrue(service.awaitingBoundaryCheck)
+    }
+
+    func testConfirmedCaretReleasesTypingSynchronously() {
+        var result: Bool?
+        AutoCorrectionService.confirmCorrectionCaret(isReady: { true }, finish: { result = $0 })
+        XCTAssertEqual(result, true)
+    }
+
+    func testNextLetterWaitsForCapitalizedWordAndTrailingSpace() async {
+        let text = "некрасивые ссылки. Это "
+        var position = text.utf16.count - 4
+        var checks = 0
+        var output = ""
+        let done = expectation(description: "caret follows corrected word")
+        AutoCorrectionService.confirmCorrectionCaret(isReady: {
+            checks += 1
+            if checks == 3 { position = text.utf16.count }
+            return AccessibilityService.verifiedSuffixRange(text: text,
+                selection: CFRange(location: position, length: 0), expected: "Это ") != nil
+        }, finish: { confirmed in
+            XCTAssertTrue(confirmed)
+            output = (text as NSString).replacingCharacters(in: NSRange(location: position, length: 0), with: "плохо.")
+            done.fulfill()
+        })
+        await fulfillment(of: [done], timeout: 1)
+        XCTAssertEqual(output, "некрасивые ссылки. Это плохо.")
+        XCTAssertEqual(checks, 3)
+    }
+
+    func testUnconfirmedCorrectionReleasesTypingWithoutReportingSuccess() async {
+        let done = expectation(description: "bounded wait")
+        AutoCorrectionService.confirmCorrectionCaret(isReady: { false }, finish: { confirmed in
+            XCTAssertFalse(confirmed)
+            done.fulfill()
+        })
+        await fulfillment(of: [done], timeout: 1)
+    }
+
+    func testAwaitingBoundaryCheckClearsWhenProcessKeyReturnsEarly() async throws {
+        let settings = SettingsManager.shared
+        let prevPaused = settings.temporaryPauseUntil
+        defer { settings.temporaryPauseUntil = prevPaused }
+
+        let service = AutoCorrectionService(
+            settingsManager: settings,
+            textConverter: TextConverter(settingsManager: settings)
+        )
+        defer {
+            service.cancelActiveCorrectionAndFlush()
+            service.stop()
+        }
+
+        // Pause auto-correction so processKey takes the early-return path
+        settings.pauseTemporarily(minutes: 5)
+        service.setAwaitingBoundaryCheckForTesting(true)
+
+        let source = CGEventSource(stateID: .hidSystemState)
+        let spaceDown = try XCTUnwrap(CGEvent(keyboardEventSource: source, virtualKey: 0x31, keyDown: true))
+        let letterDown = try XCTUnwrap(CGEvent(keyboardEventSource: source, virtualKey: 0x00, keyDown: true))
+
+        // Dispatching handleKeyEvent runs processKey asynchronously on main queue,
+        // which must clear its own boundary even on early return.
+        service.handleKeyEvent(spaceDown)
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertFalse(
+            service.handleEventDuringActiveCorrection(letterDown),
+            "Subsequent typing must not remain stuck in awaitingBoundaryCheck after early return"
+        )
+    }
+
+    func testMarkAwaitingBoundaryCheckSkippedDuringTypeAhead() throws {
+        let settings = SettingsManager.shared
+        let prevAutoCorrect = settings.autoCorrectionEnabled
+        let prevPaused = settings.temporaryPauseUntil
+        settings.autoCorrectionEnabled = true
+        settings.temporaryPauseUntil = nil
+        defer {
+            settings.autoCorrectionEnabled = prevAutoCorrect
+            settings.temporaryPauseUntil = prevPaused
+        }
+
+        let service = AutoCorrectionService(
+            settingsManager: settings,
+            textConverter: TextConverter(settingsManager: settings)
+        )
+        defer {
+            service.cancelActiveCorrectionAndFlush()
+            service.stop()
+        }
+
+        // Seed active ghost text so a matching key triggers handleTypeAhead (non-empty wordBuffer, typeAheadHandledCount == 1)
+        service.activeGhostState = ActiveGhostState(
+            requestId: UUID(),
+            initialBuffer: "",
+            remainingSuffix: "a test",
+            fullCompletionText: "a test",
+            fieldIdentifier: "test-field",
+            suggestionTarget: nil,
+            caretRect: CGRect(x: 100, y: 100, width: 2, height: 16),
+            creationDate: Date()
+        )
+
+        let source = CGEventSource(stateID: .hidSystemState)
+        let aDown = try XCTUnwrap(CGEvent(keyboardEventSource: source, virtualKey: 0x00, keyDown: true))
+        var aChar: [UniChar] = [UniChar(UnicodeScalar("a").value)]
+        aDown.keyboardSetUnicodeString(stringLength: 1, unicodeString: &aChar)
+        aDown.flags = []
+
+        let spaceDown = try XCTUnwrap(CGEvent(keyboardEventSource: source, virtualKey: 0x31, keyDown: true))
+        spaceDown.flags = []
+        let nextLetter = try XCTUnwrap(CGEvent(keyboardEventSource: source, virtualKey: 0x0B, keyDown: true))
+        nextLetter.flags = []
+
+        // Matches type-ahead: passes through (returns false), appends "a" to wordBuffer, increments typeAheadHandledCount
+        XCTAssertFalse(service.interceptCompletionKeyEvent(aDown))
+
+        // While typeAheadHandledCount > 0, markAwaitingBoundaryCheckIfNeeded must not arm awaitingBoundaryCheck
+        service.markAwaitingBoundaryCheckIfNeeded(event: spaceDown)
+        XCTAssertFalse(
+            service.handleEventDuringActiveCorrection(nextLetter),
+            "Boundary check must not be armed while a type-ahead keystroke is pending"
+        )
+    }
+
     func testRetypingCorrectedWordAutoLearnsToUserDictionary() {
         UserDictionary.shared.removeAll()
         defer { UserDictionary.shared.removeAll() }
@@ -1875,11 +2124,12 @@ final class AuxiliaryHUDInterceptionTests: XCTestCase {
         XCTAssertFalse(AccessibilityService.isTailOfLargerWord(text: textWithSpace, selection: caretWithSpace, expected: "негго "))
 
         // Case 2: Trailing space is NOT yet committed in the editor (or delayed)
-        // Backspaces must be adjusted to 5 so that the space between 'у' and 'негго' is NOT deleted!
+        // It is impossible to tell whether the AX snapshot lags behind the editor.
+        // Do not delete anything until the full suffix can be verified.
         let textWithoutSpace = "у негго"
         let caretWithoutSpace = CFRange(location: (textWithoutSpace as NSString).length, length: 0)
         let count2 = AccessibilityService.effectiveBackspaceCount(text: textWithoutSpace, selection: caretWithoutSpace, expected: "негго ")
-        XCTAssertEqual(count2, 5, "Must only delete 5 characters ('негго'), preserving the space after 'у' to avoid 'унего'")
+        XCTAssertNil(count2, "A stale snapshot must not authorize a partial deletion")
         XCTAssertFalse(AccessibilityService.isTailOfLargerWord(text: textWithoutSpace, selection: caretWithoutSpace, expected: "негго "))
 
         // Case 3: Editor text has a preceding letter ('И' + 'егова') without trailing space
@@ -2109,5 +2359,64 @@ final class AuxiliaryHUDInterceptionTests: XCTestCase {
         )
         XCTAssertEqual(planOnlyPunctuation.insertion, ".",
                        "Punctuation-only candidate must be preserved to avoid empty insertion")
+    }
+
+    func testCancelPendingReplacementFlushesPendingBackspacePasteOnce() {
+        let accessibility = AccessibilityService()
+        var events: [String] = []
+
+        accessibility.enqueuePendingBackspacePaste(delay: 0.20) {
+            events.append("paste")
+        }
+        XCTAssertTrue(accessibility.hasPendingBackspacePaste)
+
+        // Simulates cancelActiveCorrectionAndFlush(): paste must finish before buffered keys flush.
+        accessibility.cancelPendingReplacement()
+        events.append("nextKey")
+
+        XCTAssertFalse(accessibility.hasPendingBackspacePaste)
+        XCTAssertEqual(events, ["paste", "nextKey"],
+                       "Pending paste after backspaces must run before subsequent keystrokes")
+
+        // Calling flush again or waiting for the scheduled timer must not double-paste.
+        accessibility.flushPendingBackspacePasteIfNeeded()
+        XCTAssertEqual(events, ["paste", "nextKey"])
+
+        let exp = expectation(description: "scheduled timer does not double-paste")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            exp.fulfill()
+        }
+        wait(for: [exp], timeout: 1.0)
+        XCTAssertEqual(events, ["paste", "nextKey"])
+    }
+
+    func testSchedulePasteboardRestorePreservesReplacementDuringMinDwell() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        TransientPasteboard.writePersistentString("previous-user-copy", pasteboard: pasteboard)
+        let saved = TransientPasteboard.snapshot(pasteboard: pasteboard)
+
+        let revision = TransientPasteboard.writeString("Это ", pasteboard: pasteboard)
+        let postedAt = ProcessInfo.processInfo.systemUptime
+
+        AccessibilityService.schedulePasteboardRestore(
+            saved,
+            expectedChangeCount: revision,
+            postedAt: postedAt,
+            minDwell: 0.12,
+            pasteboard: pasteboard
+        )
+
+        // Immediately after posting Cmd+V, the replacement must still be on the pasteboard.
+        XCTAssertEqual(pasteboard.string(forType: .string), "Это ",
+                       "Pasteboard must not be restored immediately before async editors handle Cmd+V")
+
+        let exp = expectation(description: "pasteboard restored after minDwell")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
+            exp.fulfill()
+        }
+        wait(for: [exp], timeout: 1.0)
+        XCTAssertEqual(pasteboard.string(forType: .string), "previous-user-copy")
     }
 }

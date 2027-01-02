@@ -1,5 +1,6 @@
 import XCTest
 import AVFoundation
+import zlib
 @testable import LangSwitcher
 
 @MainActor
@@ -729,39 +730,13 @@ final class DictationServiceTests: XCTestCase {
         XCTAssertFalse(defaults.bool(forKey: key))
     }
 
-    func testDefaultEngineModeRespectsEnabledLayoutLanguages() {
-        XCTAssertEqual(
-            DictationEngineMode.defaultMode(forLayoutLanguageCodes: ["en"], speechAnalyzerAvailable: true),
-            .appleSpeechAnalyzer
-        )
-        XCTAssertEqual(
-            DictationEngineMode.defaultMode(forLayoutLanguageCodes: ["en", "de", "fr"], speechAnalyzerAvailable: true),
-            .appleSpeechAnalyzer
-        )
-        XCTAssertEqual(
-            DictationEngineMode.defaultMode(forLayoutLanguageCodes: ["en", "ru"], speechAnalyzerAvailable: true),
-            .system
-        )
-        XCTAssertEqual(
-            DictationEngineMode.defaultMode(forLayoutLanguageCodes: ["ru"], speechAnalyzerAvailable: true),
-            .system
-        )
-        XCTAssertEqual(
-            DictationEngineMode.defaultMode(forLayoutLanguageCodes: ["en", "uk"], speechAnalyzerAvailable: true),
-            .system
-        )
-        XCTAssertEqual(
-            DictationEngineMode.defaultMode(forLayoutLanguageCodes: ["en", "pl"], speechAnalyzerAvailable: true),
-            .system
-        )
-        XCTAssertEqual(
-            DictationEngineMode.defaultMode(forLayoutLanguageCodes: ["en"], speechAnalyzerAvailable: false),
-            .system
-        )
-        XCTAssertEqual(
-            DictationEngineMode.defaultMode(forLayoutLanguageCodes: [], speechAnalyzerAvailable: true),
-            .appleSpeechAnalyzer
-        )
+    func testDefaultEngineModeRecommendsTinyASR() {
+        XCTAssertEqual(DictationEngineMode.defaultMode, .tinyASR)
+        XCTAssertEqual(DictationEngineMode.allCases.first, .tinyASR)
+        XCTAssertTrue(DictationEngineMode.tinyASR.isTinyASR)
+        XCTAssertFalse(DictationEngineMode.tinyASR.isParakeet)
+        XCTAssertFalse(DictationEngineMode.tinyASR.isWhisper)
+        XCTAssertNil(DictationEngineMode.tinyASR.whisperVariant)
     }
 
     // MARK: - Silence Hallucination & Energy Guard Tests
@@ -869,10 +844,133 @@ final class DictationServiceTests: XCTestCase {
     }
 
     func testShouldPreloadEngineOnlyForLocalModelsWhenIdleUnloadDisabled() {
+        // Models <= 500 MB (TinyASR, Whisper Base/Small) never idle-unload and always preload.
+        XCTAssertFalse(DictationEngineMode.tinyASR.supportsIdleUnload)
+        XCTAssertFalse(DictationEngineMode.whisperBase.supportsIdleUnload)
+        XCTAssertFalse(DictationEngineMode.whisperSmall.supportsIdleUnload)
+        XCTAssertTrue(DictationEngineMode.parakeetV3.supportsIdleUnload)
+        XCTAssertTrue(DictationEngineMode.whisperLarge.supportsIdleUnload)
+
+        XCTAssertTrue(DictationService.shouldPreloadEngine(dictationEnabled: true, engineMode: .tinyASR, idleUnloadMinutes: 0))
+        XCTAssertTrue(DictationService.shouldPreloadEngine(dictationEnabled: true, engineMode: .tinyASR, idleUnloadMinutes: 5))
+        XCTAssertTrue(DictationService.shouldPreloadEngine(dictationEnabled: true, engineMode: .whisperBase, idleUnloadMinutes: 5))
+        XCTAssertTrue(DictationService.shouldPreloadEngine(dictationEnabled: true, engineMode: .whisperSmall, idleUnloadMinutes: 5))
         XCTAssertTrue(DictationService.shouldPreloadEngine(dictationEnabled: true, engineMode: .parakeetV3, idleUnloadMinutes: 0))
         XCTAssertTrue(DictationService.shouldPreloadEngine(dictationEnabled: true, engineMode: .whisperLarge, idleUnloadMinutes: 0))
+        XCTAssertFalse(DictationService.shouldPreloadEngine(dictationEnabled: false, engineMode: .tinyASR, idleUnloadMinutes: 0))
         XCTAssertFalse(DictationService.shouldPreloadEngine(dictationEnabled: false, engineMode: .parakeetV3, idleUnloadMinutes: 0))
         XCTAssertFalse(DictationService.shouldPreloadEngine(dictationEnabled: true, engineMode: .system, idleUnloadMinutes: 0))
         XCTAssertFalse(DictationService.shouldPreloadEngine(dictationEnabled: true, engineMode: .parakeetV3, idleUnloadMinutes: 5))
+        XCTAssertFalse(DictationService.shouldPreloadEngine(dictationEnabled: true, engineMode: .whisperLarge, idleUnloadMinutes: 5))
+    }
+
+    // MARK: - TinyASR Engine Tests
+
+    func testTinyASRPackResolution() {
+        XCTAssertEqual(TinyASRDictationEngine.requiredPacks(forLanguageCodes: ["en", "ru"]), ["en-ru-uk"])
+        XCTAssertEqual(TinyASRDictationEngine.requiredPacks(forLanguageCodes: ["en", "ru", "ua"]), ["en-ru-uk"])
+        XCTAssertEqual(TinyASRDictationEngine.requiredPacks(forLanguageCodes: ["en", "es"]), ["en-es-it-pt"])
+        XCTAssertEqual(TinyASRDictationEngine.requiredPacks(forLanguageCodes: ["en", "de", "fr"]), ["en-ru-uk", "fr-de"])
+        XCTAssertEqual(TinyASRDictationEngine.requiredPacks(forLanguageCodes: ["ru", "pl"]), ["en-ru-uk", "pl-cs-sk"])
+        XCTAssertEqual(TinyASRDictationEngine.requiredPacks(forLanguageCodes: []), ["en-ru-uk"])
+    }
+
+    func testTinyASRSanitizePCMClampsOutOfRangeAndNonFinite() {
+        let input: [Float] = [-2.5, -1.0, -0.25, 0.0, 0.5, 1.0, 3.2, .nan, .infinity, -.infinity]
+        let sanitized = TinyASRDictationEngine.sanitizePCM(input)
+        XCTAssertEqual(sanitized, [-1.0, -1.0, -0.25, 0.0, 0.5, 1.0, 1.0, 0.0, 0.0, 0.0])
+
+        // Quiet speech (peak 0.02) gets boosted to peak 0.5 (gain 25x capped)
+        let quiet: [Float] = [0.0, 0.01, -0.02, 0.005]
+        let prepared = TinyASRDictationEngine.preparePCMForRecognition(quiet)
+        XCTAssertEqual(prepared.peak, 0.02, accuracy: 0.0001)
+        XCTAssertEqual(prepared.gain, 25.0, accuracy: 0.01)
+        XCTAssertEqual(prepared.samples[2], -0.5, accuracy: 0.001)
+
+        // Normal-level speech (peak >= 0.35) is left unscaled
+        let normal: [Float] = [0.0, 0.5, -0.4]
+        let preparedNormal = TinyASRDictationEngine.preparePCMForRecognition(normal)
+        XCTAssertEqual(preparedNormal.gain, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(preparedNormal.samples, normal)
+    }
+
+    func testTinyASRModelDiscoveryAndDeletion() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TinyASRTest-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let engine = TinyASRDictationEngine(modelsDirectory: tmpDir)
+        XCTAssertFalse(engine.hasAvailableModel)
+        XCTAssertEqual(engine.state, .notReady)
+
+        // Truncated VAD (< 100 KB) + valid pack should remain .notReady
+        let vadURL = tmpDir.appendingPathComponent(TinyASRDictationEngine.vadFilename)
+        let packURL = tmpDir.appendingPathComponent("en-ru-uk.tzf")
+        try Data(repeating: 0xAB, count: 1024).write(to: vadURL)
+        try Data(repeating: 0xCD, count: 1_100_000).write(to: packURL)
+        XCTAssertFalse(engine.refreshDiscoveredModel())
+        XCTAssertEqual(engine.state, .notReady)
+
+        // Valid VAD (>= 100 KB) + valid pack -> .ready
+        try Data(repeating: 0xAB, count: 120_000).write(to: vadURL)
+        XCTAssertTrue(engine.refreshDiscoveredModel())
+        XCTAssertEqual(engine.state, .ready)
+        XCTAssertGreaterThan(engine.downloadedModelsSizeBytes, 1_100_000)
+
+        // Missing pack detection when adding a new layout language
+        XCTAssertEqual(engine.missingPacks(forLanguageCodes: ["en", "ru"]), [])
+        XCTAssertEqual(engine.missingPacks(forLanguageCodes: ["en", "ru", "de"]), ["fr-de"])
+
+        // Unload resets state cleanly
+        engine.unload()
+        XCTAssertEqual(engine.state, .ready)
+
+        engine.deleteDownloadedModels()
+        XCTAssertFalse(engine.hasAvailableModel)
+        XCTAssertEqual(engine.state, .notReady)
+    }
+
+    func testTinyASRNormalizeLanguageCode() {
+        XCTAssertEqual(TinyASRDictationEngine.normalizeLanguageCode("en-US"), "en")
+        XCTAssertEqual(TinyASRDictationEngine.normalizeLanguageCode("ru_RU"), "ru")
+        XCTAssertEqual(TinyASRDictationEngine.normalizeLanguageCode("ua"), "uk")
+        XCTAssertEqual(TinyASRDictationEngine.normalizeLanguageCode("uk-UA"), "uk")
+    }
+
+    func testTinyASRGunzipRoundTripSizeCapAndCorruption() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TinyASRGzipTest-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let payload = Data(repeating: 0x41, count: 4096) + Data("TinyASR test payload".utf8)
+        let gzURL = tmpDir.appendingPathComponent("sample.bin.gz")
+        let outURL = tmpDir.appendingPathComponent("sample.bin")
+
+        // Write valid gzip stream via zlib
+        guard let gz = gzopen(gzURL.path, "wb") else {
+            XCTFail("Failed to open gzip output")
+            return
+        }
+        payload.withUnsafeBytes { raw in
+            _ = gzwrite(gz, raw.baseAddress, UInt32(raw.count))
+        }
+        XCTAssertEqual(gzclose(gz), Z_OK)
+
+        // Round-trip succeeds
+        try TinyASRDictationEngine.gunzipFile(from: gzURL, to: outURL)
+        XCTAssertEqual(try Data(contentsOf: outURL), payload)
+
+        // Exceeding maxBytes cap throws
+        let cappedOut = tmpDir.appendingPathComponent("capped.bin")
+        XCTAssertThrowsError(try TinyASRDictationEngine.gunzipFile(from: gzURL, to: cappedOut, maxBytes: 1024))
+
+        // Truncated gzip stream throws
+        let fullGz = try Data(contentsOf: gzURL)
+        let truncatedURL = tmpDir.appendingPathComponent("truncated.bin.gz")
+        try fullGz.prefix(max(1, fullGz.count - 6)).write(to: truncatedURL)
+        let truncOut = tmpDir.appendingPathComponent("truncated.bin")
+        XCTAssertThrowsError(try TinyASRDictationEngine.gunzipFile(from: truncatedURL, to: truncOut))
     }
 }

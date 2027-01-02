@@ -87,15 +87,11 @@ public struct SmartPunctuationEngine {
         return word.prefix(1).uppercased() + word.dropFirst()
     }
 
-    /// Common lowercase coordinating conjunctions across supported languages:
+    /// Common lowercase Cyrillic coordinating conjunctions:
     /// Russian: "а", "но"
     /// Ukrainian: "а", "але", "но"
-    /// English: "but"
-    /// German: "aber", "sondern"
-    /// French: "mais"
-    /// Spanish: "pero", "sino"
     private static let coordinatingConjunctions: Set<String> = [
-        "а", "но", "але", "but", "aber", "sondern", "mais", "pero", "sino"
+        "а", "но", "але"
     ]
 
     /// Words that typically precede letter designation «а» (not a conjunction),
@@ -106,10 +102,10 @@ public struct SmartPunctuationEngine {
         "раздел", "часть", "глава", "буква", "схема", "таблица", "от", "ни"
     ]
 
-    /// Evaluates whether a comma should be inserted before coordinating conjunctions (e.g. «а», «но», «але», "but", "aber", "mais", "pero").
+    /// Evaluates whether a comma should be inserted before Cyrillic coordinating conjunctions («а», «но», «але»).
     /// - Parameters:
-    ///   - word: The completed word (e.g. "а", "но", "but").
-    ///   - precedingText: The text before this word (e.g. "хотел ", "wanted ").
+    ///   - word: The completed word (e.g. "а", "но", "але").
+    ///   - precedingText: The text before this word (e.g. "хотел ").
     /// - Returns: True if a comma should be placed before the word.
     public static func shouldInsertCommaBeforeConjunction(word: String, precedingText: String) -> Bool {
         // Only target exact lowercase conjunctions. Uppercase indicates sentence start!
