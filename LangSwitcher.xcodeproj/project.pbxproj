@@ -22,6 +22,7 @@
 		E10000010000000000000011 /* SettingsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000011 /* SettingsManager.swift */; };
 		E10000010000000000000012 /* KeyboardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000012 /* KeyboardLayout.swift */; };
 		E10000010000000000000013 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000013 /* Assets.xcassets */; };
+		E10000010000000000000160 /* Sounds in Resources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000160 /* Sounds */; };
 		E10000010000000000000014 /* HotkeyRecorderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000014 /* HotkeyRecorderView.swift */; };
 		E10000010000000000000015 /* PermissionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000015 /* PermissionsView.swift */; };
 		E10000010000000000000016 /* ConversionLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000016 /* ConversionLog.swift */; };
@@ -190,6 +191,7 @@
 		E10000020000000000000011 /* SettingsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsManager.swift; sourceTree = "<group>"; };
 		E10000020000000000000012 /* KeyboardLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardLayout.swift; sourceTree = "<group>"; };
 		E10000020000000000000013 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E10000020000000000000160 /* Sounds */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Sounds; sourceTree = "<group>"; };
 		E10000020000000000000014 /* HotkeyRecorderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyRecorderView.swift; sourceTree = "<group>"; };
 		E10000020000000000000015 /* PermissionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionsView.swift; sourceTree = "<group>"; };
 		E10000020000000000000016 /* ConversionLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversionLog.swift; sourceTree = "<group>"; };
@@ -526,6 +528,7 @@
 			isa = PBXGroup;
 			children = (
 				E10000020000000000000013 /* Assets.xcassets */,
+				E10000020000000000000160 /* Sounds */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -694,6 +697,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E10000010000000000000013 /* Assets.xcassets in Resources */,
+				E10000010000000000000160 /* Sounds in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1000,7 +1004,7 @@
 				CODE_SIGN_ENTITLEMENTS = LangSwitcher/LangSwitcher.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = VSU327SFT6;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1012,7 +1016,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.5.29;
+				MARKETING_VERSION = 1.5.30;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -1036,7 +1040,7 @@
 				CODE_SIGN_ENTITLEMENTS = LangSwitcher/LangSwitcher.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = VSU327SFT6;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1048,7 +1052,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.5.29;
+				MARKETING_VERSION = 1.5.30;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -1069,10 +1073,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.5.29;
+				MARKETING_VERSION = 1.5.30;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dopishi.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -1086,10 +1090,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.5.29;
+				MARKETING_VERSION = 1.5.30;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dopishi.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;

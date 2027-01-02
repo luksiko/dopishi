@@ -6,57 +6,51 @@
     <description>Most recent updates for Dopishi</description>
     <language>en</language>
     <item>
-      <title>Dopishi 1.5.29 (Apple Silicon)</title>
-      <pubDate>Sat, 02 Jan 2027 11:22:19 +0500</pubDate>
-      <description><![CDATA[<h2>What's New in Dopishi v1.5.29</h2>
-<h3>Dictation: Multilingual Terms &amp; Abbreviations</h3>
+      <title>Dopishi 1.5.30 (Apple Silicon)</title>
+      <pubDate>Sat, 02 Jan 2027 15:30:55 +0500</pubDate>
+      <description><![CDATA[<h2>What's New in Dopishi v1.5.30</h2>
+<h3>Bug Fixes</h3>
 <ul>
-<li>Added <code>DictationVocabularyStore</code> and <code>DictationMixedTextProcessor</code> to restore acronyms, brands, proper names, and technical terms (e.g., <code>USA</code>, <code>UK</code>, <code>EU</code>, <code>TinyASR</code>, <code>Parakeet</code>, <code>Whisper</code>, <code>CoreML</code>, <code>SwiftUI</code>, <code>GitHub</code>, <code>API</code>, <code>LLM</code>) across all dictation engines.</li>
-<li>Built-in dictionary separates universal spaced variants (active on all languages) from language-specific variants (scoped to enabled layouts / active dictation locale), while user-defined terms are always active.</li>
-<li>Added phonetic auto-matching across scripts for custom terms without explicit spoken variants, plus non-blocking context term extraction from caret and cached screen context.</li>
-<li>Extended <code>DictationPhoneticNormalizer</code> with Ukrainian/Belarusian letters and European Latin diacritics (<code>DE</code>, <code>FR</code>, <code>ES</code>, <code>PL</code>, etc.) and made <code>DictationPunctuationGuard</code> phonetically consistent in both directions while still rejecting translations and hallucinations.</li>
-<li>Updated <code>AIInferenceEngine.polishDictationText</code> to pass terminology rules and vocabulary hints for all locales.</li>
-<li>Added the <strong>Restore terms &amp; abbreviations</strong> toggle and <strong>Dictation term dictionary</strong> editor in Settings (localized in EN, RU, UK, DE, FR, ES).</li>
+<li><strong>Auto-correction clipboard race fix (Electron/Chromium)</strong>: <code>replaceWithBackspaces</code> now types short single-line replacements (≤ 64 chars, no newlines) directly via synthetic Unicode <code>CGEvent</code> keystrokes, completely eliminating the race where slow apps like ChatGPT read the restored clipboard instead of the capitalized/corrected word (e.g. <code>исправлено</code> → <code>Исправлено</code>).</li>
+<li><strong>Longer clipboard restore dwell time</strong>: Increased <code>AccessibilityService.defaultPasteboardRestoreDwell</code> from <code>0.25s</code> to <code>0.8s</code> so async editors have ample time to read <code>Cmd+V</code> on remaining paste-based paths, and routed multi-line/long backspace replacements through <code>schedulePasteboardRestore</code>.</li>
+<li><strong>Unit tests</strong>: Added tests for direct-typing selection rules and minimum clipboard restore dwell time.</li>
 </ul>
-<h3>Dictation Overlay</h3>
+<h3>Dictation &amp; UI Improvements</h3>
 <ul>
-<li>Refined <code>DictationOverlayPanel</code> waveform pill sizing and visual styling for a more compact, borderless appearance.</li>
+<li>Includes sound feedback presets and dictation overlay/settings refinements.</li>
 </ul>]]></description>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
       <enclosure
-        url="https://github.com/luksiko/dopishi/releases/download/v1.5.29/Dopishi-1.5.29-arm64.zip"
-        sparkle:version="36"
-        sparkle:shortVersionString="1.5.29"
-        length="49020579"
+        url="https://github.com/luksiko/dopishi/releases/download/v1.5.30/Dopishi-1.5.30-arm64.zip"
+        sparkle:version="37"
+        sparkle:shortVersionString="1.5.30"
+        length="49242411"
         type="application/octet-stream"
-        sparkle:edSignature="4iJm3M56QNOHswXVNve4gnekaxPdXJAV1f276gFbcvfgRnfxFRiefqOSV5C6VXt6USU2djDlvGNSBkEC1GqGCQ==" />
+        sparkle:edSignature="6xYBp7OMPQGSype/9JZciXMJbQ/KZEVwaWC1VwoS4Z0NJFcrO1viGcTNYQsZwVwekGJaNQvlHxHwq/mqsSmvBA==" />
     </item>
     <item>
-      <title>Dopishi 1.5.29</title>
-      <pubDate>Sat, 02 Jan 2027 11:22:19 +0500</pubDate>
-      <description><![CDATA[<h2>What's New in Dopishi v1.5.29</h2>
-<h3>Dictation: Multilingual Terms &amp; Abbreviations</h3>
+      <title>Dopishi 1.5.30</title>
+      <pubDate>Sat, 02 Jan 2027 15:30:55 +0500</pubDate>
+      <description><![CDATA[<h2>What's New in Dopishi v1.5.30</h2>
+<h3>Bug Fixes</h3>
 <ul>
-<li>Added <code>DictationVocabularyStore</code> and <code>DictationMixedTextProcessor</code> to restore acronyms, brands, proper names, and technical terms (e.g., <code>USA</code>, <code>UK</code>, <code>EU</code>, <code>TinyASR</code>, <code>Parakeet</code>, <code>Whisper</code>, <code>CoreML</code>, <code>SwiftUI</code>, <code>GitHub</code>, <code>API</code>, <code>LLM</code>) across all dictation engines.</li>
-<li>Built-in dictionary separates universal spaced variants (active on all languages) from language-specific variants (scoped to enabled layouts / active dictation locale), while user-defined terms are always active.</li>
-<li>Added phonetic auto-matching across scripts for custom terms without explicit spoken variants, plus non-blocking context term extraction from caret and cached screen context.</li>
-<li>Extended <code>DictationPhoneticNormalizer</code> with Ukrainian/Belarusian letters and European Latin diacritics (<code>DE</code>, <code>FR</code>, <code>ES</code>, <code>PL</code>, etc.) and made <code>DictationPunctuationGuard</code> phonetically consistent in both directions while still rejecting translations and hallucinations.</li>
-<li>Updated <code>AIInferenceEngine.polishDictationText</code> to pass terminology rules and vocabulary hints for all locales.</li>
-<li>Added the <strong>Restore terms &amp; abbreviations</strong> toggle and <strong>Dictation term dictionary</strong> editor in Settings (localized in EN, RU, UK, DE, FR, ES).</li>
+<li><strong>Auto-correction clipboard race fix (Electron/Chromium)</strong>: <code>replaceWithBackspaces</code> now types short single-line replacements (≤ 64 chars, no newlines) directly via synthetic Unicode <code>CGEvent</code> keystrokes, completely eliminating the race where slow apps like ChatGPT read the restored clipboard instead of the capitalized/corrected word (e.g. <code>исправлено</code> → <code>Исправлено</code>).</li>
+<li><strong>Longer clipboard restore dwell time</strong>: Increased <code>AccessibilityService.defaultPasteboardRestoreDwell</code> from <code>0.25s</code> to <code>0.8s</code> so async editors have ample time to read <code>Cmd+V</code> on remaining paste-based paths, and routed multi-line/long backspace replacements through <code>schedulePasteboardRestore</code>.</li>
+<li><strong>Unit tests</strong>: Added tests for direct-typing selection rules and minimum clipboard restore dwell time.</li>
 </ul>
-<h3>Dictation Overlay</h3>
+<h3>Dictation &amp; UI Improvements</h3>
 <ul>
-<li>Refined <code>DictationOverlayPanel</code> waveform pill sizing and visual styling for a more compact, borderless appearance.</li>
+<li>Includes sound feedback presets and dictation overlay/settings refinements.</li>
 </ul>]]></description>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <enclosure
-        url="https://github.com/luksiko/dopishi/releases/download/v1.5.29/Dopishi-1.5.29-universal.zip"
-        sparkle:version="36"
-        sparkle:shortVersionString="1.5.29"
-        length="71049721"
+        url="https://github.com/luksiko/dopishi/releases/download/v1.5.30/Dopishi-1.5.30-universal.zip"
+        sparkle:version="37"
+        sparkle:shortVersionString="1.5.30"
+        length="71326415"
         type="application/octet-stream"
-        sparkle:edSignature="WaW4w+SRW17govybGmbtE3cLnuy2a9jD3ucqbuedrzIQjB4LQmQjfoOnoWPS//V/KIk2GyC39oNYshI+TEtXBg==" />
+        sparkle:edSignature="HITfMdAi7u/mCOg0XyuWdquuY4du8W/h9ODOTXTSSYcIe+ViYMh2Wt0bnLN8WtLujMCFnylKMfHye9BuZvRLDA==" />
     </item>
   </channel>
 </rss>

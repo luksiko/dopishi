@@ -625,10 +625,8 @@ final class DictationServiceTests: XCTestCase {
     }
 
     func testShouldPlayFeedbackSoundFollowsPlaySoundsSetting() {
-        XCTAssertTrue(DictationService.shouldPlayFeedbackSound(playSounds: true, dictationPlaySounds: true))
-        XCTAssertFalse(DictationService.shouldPlayFeedbackSound(playSounds: false, dictationPlaySounds: true))
-        XCTAssertFalse(DictationService.shouldPlayFeedbackSound(playSounds: true, dictationPlaySounds: false))
-        XCTAssertFalse(DictationService.shouldPlayFeedbackSound(playSounds: false, dictationPlaySounds: false))
+        XCTAssertTrue(DictationService.shouldPlayFeedbackSound(dictationPlaySounds: true))
+        XCTAssertFalse(DictationService.shouldPlayFeedbackSound(dictationPlaySounds: false))
     }
 
     func testWhisperLanguagePolicyNormalizesAndDeduplicatesCodes() {
@@ -974,17 +972,155 @@ final class DictationServiceTests: XCTestCase {
         XCTAssertThrowsError(try TinyASRDictationEngine.gunzipFile(from: truncatedURL, to: truncOut))
     }
 
-    func testDictationOverlayPanelSizeAndNoBorder() {
+    func testDictationNotchGeometryResolution() {
+        let screenFrame = NSRect(x: 0, y: 0, width: 1512, height: 982)
+        let leftArea = NSRect(x: 0, y: 948, width: 656, height: 34)
+        let rightArea = NSRect(x: 856, y: 948, width: 656, height: 34)
+
+        let notch = DictationNotchGeometry.resolve(
+            screenFrame: screenFrame,
+            safeAreaTop: 34,
+            auxiliaryTopLeft: leftArea,
+            auxiliaryTopRight: rightArea
+        )
+        XCTAssertEqual(
+            notch,
+            DictationNotchGeometry(originX: 656, width: 200, height: 34, screenTopY: 982)
+        )
+
+        XCTAssertNil(
+            DictationNotchGeometry.resolve(
+                screenFrame: screenFrame,
+                safeAreaTop: 0,
+                auxiliaryTopLeft: leftArea,
+                auxiliaryTopRight: rightArea
+            )
+        )
+        XCTAssertNil(
+            DictationNotchGeometry.resolve(
+                screenFrame: screenFrame,
+                safeAreaTop: 34,
+                auxiliaryTopLeft: nil,
+                auxiliaryTopRight: rightArea
+            )
+        )
+        // Too narrow (<= 40) or too wide (>= 50% of screen width)
+        XCTAssertNil(
+            DictationNotchGeometry.resolve(
+                screenFrame: screenFrame,
+                safeAreaTop: 34,
+                auxiliaryTopLeft: NSRect(x: 0, y: 948, width: 736, height: 34),
+                auxiliaryTopRight: NSRect(x: 776, y: 948, width: 736, height: 34)
+            )
+        )
+        XCTAssertNil(
+            DictationNotchGeometry.resolve(
+                screenFrame: screenFrame,
+                safeAreaTop: 34,
+                auxiliaryTopLeft: NSRect(x: 0, y: 948, width: 300, height: 34),
+                auxiliaryTopRight: NSRect(x: 1212, y: 948, width: 300, height: 34)
+            )
+        )
+        // Fractional safeAreaTop rounds up to whole points to match AppKit NSPanel frame snapping
+        let fractionalNotch = DictationNotchGeometry.resolve(
+            screenFrame: screenFrame,
+            safeAreaTop: 27.5,
+            auxiliaryTopLeft: leftArea,
+            auxiliaryTopRight: rightArea
+        )
+        XCTAssertEqual(fractionalNotch?.height, 28)
+    }
+
+    func testDictationOverlayLayoutNotchAndFloating() {
+        let visibleFrame = NSRect(x: 0, y: 0, width: 1512, height: 948)
+        let notch = DictationNotchGeometry(originX: 656, width: 200, height: 34, screenTopY: 982)
+
+        let notchWave = DictationOverlayLayout.compute(mode: .wave, visibleFrame: visibleFrame, notch: notch)
+        XCTAssertTrue(notchWave.isNotchAttached)
+        XCTAssertEqual(notchWave.panelFrame, NSRect(x: 656, y: 918, width: 200, height: 64))
+        XCTAssertEqual(notchWave.activeAreaHeight, 30)
+        XCTAssertEqual(notchWave.cornerRadius, 14)
+        XCTAssertEqual(notchWave.slideOffset, 30)
+
+        let notchMessage = DictationOverlayLayout.compute(mode: .message, visibleFrame: visibleFrame, notch: notch)
+        XCTAssertTrue(notchMessage.isNotchAttached)
+        XCTAssertEqual(notchMessage.panelFrame, NSRect(x: 606, y: 914, width: 300, height: 68))
+        XCTAssertEqual(notchMessage.activeAreaHeight, 34)
+        XCTAssertEqual(notchMessage.cornerRadius, 14)
+
+        let floatingWave = DictationOverlayLayout.compute(mode: .wave, visibleFrame: visibleFrame, notch: nil)
+        XCTAssertFalse(floatingWave.isNotchAttached)
+        XCTAssertEqual(floatingWave.panelFrame.size, NSSize(width: 112, height: 28))
+        XCTAssertEqual(floatingWave.panelFrame.maxY, visibleFrame.maxY - 10)
+        XCTAssertEqual(floatingWave.cornerRadius, 14)
+        XCTAssertEqual(floatingWave.slideOffset, 0)
+
+        let floatingMessage = DictationOverlayLayout.compute(mode: .message, visibleFrame: visibleFrame, notch: nil)
+        XCTAssertFalse(floatingMessage.isNotchAttached)
+        XCTAssertEqual(floatingMessage.panelFrame.size, NSSize(width: 340, height: 42))
+        XCTAssertEqual(floatingMessage.panelFrame.maxY, visibleFrame.maxY - 10)
+        XCTAssertEqual(floatingMessage.cornerRadius, 21)
+
+        let forcedFloating = DictationOverlayLayout.compute(
+            mode: .wave,
+            visibleFrame: visibleFrame,
+            notch: notch,
+            style: .floating
+        )
+        XCTAssertFalse(forcedFloating.isNotchAttached)
+        XCTAssertEqual(forcedFloating.panelFrame.size, NSSize(width: 112, height: 28))
+        XCTAssertEqual(forcedFloating.panelFrame.maxY, visibleFrame.maxY - 10)
+    }
+
+    func testDictationSoundPresetsHaveDistinctStartAndStopSources() {
+        for preset in DictationSoundPreset.allCases {
+            let start = preset.soundSource(isStart: true)
+            let stop = preset.soundSource(isStart: false)
+            XCTAssertTrue(
+                start.bundleResource != stop.bundleResource || start.filePath != stop.filePath || start.named != stop.named,
+                "Expected distinct start and stop sources for \(preset.rawValue)"
+            )
+            if let resource = start.bundleResource {
+                XCTAssertNotNil(
+                    Bundle.main.url(forResource: resource, withExtension: "wav", subdirectory: "Sounds"),
+                    "Missing bundled start WAV \(resource).wav for \(preset.rawValue)"
+                )
+            }
+            if let resource = stop.bundleResource {
+                XCTAssertNotNil(
+                    Bundle.main.url(forResource: resource, withExtension: "wav", subdirectory: "Sounds"),
+                    "Missing bundled stop WAV \(resource).wav for \(preset.rawValue)"
+                )
+            }
+            XCTAssertNotNil(preset.loadSound(isStart: true), "Missing start sound for \(preset.rawValue)")
+            XCTAssertNotNil(preset.loadSound(isStart: false), "Missing stop sound for \(preset.rawValue)")
+        }
+    }
+
+    func testDictationOverlayPanelRendersWithoutBorder() {
         let overlay = DictationOverlayPanel()
         overlay.showListening()
         defer { overlay.hide() }
 
-        guard let panel = overlay.panel else {
-            XCTFail("Expected dictation overlay panel to be created")
+        guard let panel = overlay.panel, let layout = overlay.currentLayout else {
+            XCTFail("Expected dictation overlay panel and layout to be created")
             return
         }
-        XCTAssertEqual(panel.frame.size, NSSize(width: 112, height: 28))
-        XCTAssertEqual(panel.contentView?.layer?.borderWidth, 0)
-        XCTAssertEqual(panel.contentView?.layer?.cornerRadius, 14)
+        XCTAssertEqual(panel.frame.size.width, layout.panelFrame.size.width, accuracy: 1.0)
+        XCTAssertEqual(panel.frame.size.height, layout.panelFrame.size.height, accuracy: 1.0)
+        guard let surfaceView = panel.contentView?.subviews.first else {
+            XCTFail("Expected surface subview in dictation overlay panel")
+            return
+        }
+        XCTAssertEqual(surfaceView.layer?.borderWidth, 0)
+        XCTAssertEqual(surfaceView.layer?.backgroundColor, NSColor.black.cgColor)
+        XCTAssertEqual(surfaceView.layer?.cornerRadius, layout.cornerRadius)
+    }
+
+    func testSoundVolumeClamping() {
+        XCTAssertEqual(SettingsManager.clampedSoundVolume(-0.5), 0.0)
+        XCTAssertEqual(SettingsManager.clampedSoundVolume(0.0), 0.0)
+        XCTAssertEqual(SettingsManager.clampedSoundVolume(0.65), 0.65, accuracy: 0.0001)
+        XCTAssertEqual(SettingsManager.clampedSoundVolume(1.5), 1.0)
     }
 }

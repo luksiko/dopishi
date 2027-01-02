@@ -414,8 +414,45 @@ struct DictationSettingsTab: View {
                         .disabled(!settingsManager.dictationEnabled)
                 }
 
+                Picker(l10n.t("dictation.overlayStyle"), selection: $settingsManager.dictationOverlayStyle) {
+                    ForEach(DictationOverlayStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .disabled(!settingsManager.dictationEnabled)
+
                 Toggle(l10n.t("dictation.playSounds"), isOn: $settingsManager.dictationPlaySounds)
                     .disabled(!settingsManager.dictationEnabled)
+
+                if settingsManager.dictationPlaySounds {
+                    HStack(spacing: 8) {
+                        Picker(l10n.t("dictation.soundPreset"), selection: $settingsManager.dictationSoundPreset) {
+                            ForEach(DictationSoundPreset.allCases) { preset in
+                                Text(preset.displayName).tag(preset)
+                            }
+                        }
+                        Button {
+                            DictationService.previewSoundPreset(settingsManager.dictationSoundPreset)
+                        } label: {
+                            Image(systemName: "speaker.wave.2.fill")
+                        }
+                        .buttonStyle(.borderless)
+                        .help(l10n.t("dictation.soundPreset.preview"))
+                    }
+                    .disabled(!settingsManager.dictationEnabled)
+                    .onChange(of: settingsManager.dictationSoundPreset) { newPreset in
+                        DictationService.previewSoundPreset(newPreset)
+                    }
+
+                    SoundVolumeRow(
+                        title: l10n.t("dictation.soundVolume"),
+                        volume: $settingsManager.dictationSoundVolume,
+                        onPreview: {
+                            DictationService.previewSoundPreset(settingsManager.dictationSoundPreset)
+                        }
+                    )
+                    .disabled(!settingsManager.dictationEnabled)
+                }
 
                 Toggle(l10n.t("dictation.keepInClipboard"), isOn: $settingsManager.dictationKeepInClipboard)
                     .disabled(!settingsManager.dictationEnabled)
@@ -1235,6 +1272,16 @@ struct GeneralSettingsTab: View {
                     }
                 }
                 Toggle(l10n.t("general.playSound"), isOn: $settingsManager.playSounds)
+                if settingsManager.playSounds {
+                    SoundVolumeRow(
+                        title: l10n.t("general.playSoundVolume"),
+                        volume: $settingsManager.playSoundVolume,
+                        showPreviewButton: true,
+                        onPreview: {
+                            settingsManager.playConversionFeedbackSound()
+                        }
+                    )
+                }
                 Toggle(l10n.t("general.showNotifications"), isOn: $settingsManager.showNotifications)
             }
 
@@ -2255,6 +2302,47 @@ struct DictationVocabularySettingsSection: View {
         if vocabularyStore.add(replacement: newTerm, spokenVariants: variants) {
             newTerm = ""
             newVariants = ""
+        }
+    }
+}
+
+private struct SoundVolumeRow: View {
+    let title: String
+    @Binding var volume: Double
+    var showPreviewButton: Bool = false
+    let onPreview: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+            Spacer()
+            Image(systemName: "speaker.fill")
+                .foregroundStyle(.secondary)
+                .font(.caption)
+            Slider(
+                value: $volume,
+                in: 0.05...1.0,
+                step: 0.05,
+                onEditingChanged: { editing in
+                    if !editing {
+                        onPreview()
+                    }
+                }
+            )
+            .frame(width: 140)
+            Image(systemName: "speaker.wave.3.fill")
+                .foregroundStyle(.secondary)
+                .font(.caption)
+            Text("\(Int(round(volume * 100)))%")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 36, alignment: .trailing)
+            if showPreviewButton {
+                Button(action: onPreview) {
+                    Image(systemName: "speaker.wave.2.fill")
+                }
+                .buttonStyle(.borderless)
+            }
         }
     }
 }

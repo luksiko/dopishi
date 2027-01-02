@@ -549,7 +549,7 @@ extension AutoCorrectionService {
     }
 
     func playFeedbackSound() {
-        if settingsManager.playSounds { NSSound(named: .init("Tink"))?.play() }
+        if settingsManager.playSounds { settingsManager.playConversionFeedbackSound() }
     }
 
     func playCorrectionFeedback() {

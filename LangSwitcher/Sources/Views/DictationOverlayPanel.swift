@@ -425,30 +425,215 @@ private final class DictationWaveformView: NSView {
     }
 }
 
-// MARK: - Floating Dictation HUD
+// MARK: - Notch Geometry & Overlay Layout
+
+struct DictationNotchGeometry: Equatable {
+    let originX: CGFloat
+    let width: CGFloat
+    let height: CGFloat
+    let screenTopY: CGFloat
+
+    static func resolve(
+        screenFrame: NSRect,
+        safeAreaTop: CGFloat,
+        auxiliaryTopLeft: NSRect?,
+        auxiliaryTopRight: NSRect?
+    ) -> DictationNotchGeometry? {
+        guard safeAreaTop > 0,
+              let topLeft = auxiliaryTopLeft,
+              let topRight = auxiliaryTopRight else {
+            return nil
+        }
+        let notchWidth = topRight.minX - topLeft.maxX
+        guard notchWidth > 40, notchWidth < screenFrame.width * 0.5 else {
+            return nil
+        }
+        return DictationNotchGeometry(
+            originX: topLeft.maxX,
+            width: notchWidth,
+            height: ceil(safeAreaTop),
+            screenTopY: screenFrame.maxY
+        )
+    }
+
+    static func from(screen: NSScreen) -> DictationNotchGeometry? {
+        if #available(macOS 12.0, *) {
+            return resolve(
+                screenFrame: screen.frame,
+                safeAreaTop: screen.safeAreaInsets.top,
+                auxiliaryTopLeft: screen.auxiliaryTopLeftArea,
+                auxiliaryTopRight: screen.auxiliaryTopRightArea
+            )
+        }
+        return nil
+    }
+}
+
+enum DictationOverlayStyle: String, CaseIterable, Identifiable, Codable {
+    case notch = "notch"
+    case floating = "floating"
+
+    var id: String { rawValue }
+
+    @MainActor var displayName: String {
+        let l10n = LocalizationManager.shared
+        switch self {
+        case .notch: return l10n.t("dictation.overlayStyle.notch")
+        case .floating: return l10n.t("dictation.overlayStyle.floating")
+        }
+    }
+}
+
+enum DictationOverlayMode: Equatable {
+    case wave
+    case message
+}
+
+struct DictationOverlayLayout: Equatable {
+    let panelFrame: NSRect
+    let activeAreaHeight: CGFloat
+    let cornerRadius: CGFloat
+    let isNotchAttached: Bool
+    let slideOffset: CGFloat
+
+    static let notchWaveDropHeight: CGFloat = 30
+    static let notchMessageDropHeight: CGFloat = 34
+    static let notchMinMessageWidth: CGFloat = 300
+    static let notchBottomCornerRadius: CGFloat = 14
+    static let floatingTopMargin: CGFloat = 10
+
+    static func compute(
+        mode: DictationOverlayMode,
+        visibleFrame: NSRect,
+        notch: DictationNotchGeometry?,
+        style: DictationOverlayStyle = .notch
+    ) -> DictationOverlayLayout {
+        let effectiveNotch = (style == .notch) ? notch : nil
+        if let notch = effectiveNotch {
+            switch mode {
+            case .wave:
+                let width = notch.width
+                let activeHeight = notchWaveDropHeight
+                let totalHeight = notch.height + activeHeight
+                return DictationOverlayLayout(
+                    panelFrame: NSRect(
+                        x: notch.originX,
+                        y: notch.screenTopY - totalHeight,
+                        width: width,
+                        height: totalHeight
+                    ),
+                    activeAreaHeight: activeHeight,
+                    cornerRadius: notchBottomCornerRadius,
+                    isNotchAttached: true,
+                    slideOffset: activeHeight
+                )
+            case .message:
+                let width = max(notch.width, notchMinMessageWidth)
+                let activeHeight = notchMessageDropHeight
+                let totalHeight = notch.height + activeHeight
+                return DictationOverlayLayout(
+                    panelFrame: NSRect(
+                        x: notch.originX + (notch.width - width) / 2,
+                        y: notch.screenTopY - totalHeight,
+                        width: width,
+                        height: totalHeight
+                    ),
+                    activeAreaHeight: activeHeight,
+                    cornerRadius: notchBottomCornerRadius,
+                    isNotchAttached: true,
+                    slideOffset: activeHeight
+                )
+            }
+        } else {
+            let size: NSSize
+            switch mode {
+            case .wave:
+                size = DictationOverlayPanel.wavePillSize
+            case .message:
+                size = DictationOverlayPanel.messagePillSize
+            }
+            return DictationOverlayLayout(
+                panelFrame: NSRect(
+                    x: visibleFrame.midX - size.width / 2,
+                    y: visibleFrame.maxY - size.height - floatingTopMargin,
+                    width: size.width,
+                    height: size.height
+                ),
+                activeAreaHeight: size.height,
+                cornerRadius: size.height / 2,
+                isNotchAttached: false,
+                slideOffset: 0
+            )
+        }
+    }
+}
+
+// MARK: - Pure Black Surface View
+
+@MainActor
+private final class DictationSurfaceView: NSView {
+    private var cornerRadius: CGFloat = DictationOverlayLayout.notchBottomCornerRadius
+    private var roundTopCorners: Bool = true
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.cgColor
+        layer?.borderWidth = 0
+        layer?.borderColor = nil
+        layer?.masksToBounds = true
+        applyCornerMask()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isOpaque: Bool { false }
+
+    func configure(cornerRadius: CGFloat, roundTopCorners: Bool) {
+        self.cornerRadius = cornerRadius
+        self.roundTopCorners = roundTopCorners
+        applyCornerMask()
+    }
+
+    private func applyCornerMask() {
+        layer?.cornerRadius = cornerRadius
+        layer?.maskedCorners = roundTopCorners
+            ? [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+            : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+    }
+}
+
+// MARK: - Floating / Notch-Attached Dictation HUD
 
 @MainActor
 final class DictationOverlayPanel {
     private(set) var panel: NSPanel?
+    private(set) var currentLayout: DictationOverlayLayout?
+    private let surfaceView = DictationSurfaceView(frame: NSRect(origin: .zero, size: DictationOverlayPanel.wavePillSize))
     private let waveformView = DictationWaveformView(frame: NSRect(origin: .zero, size: DictationOverlayPanel.wavePillSize))
     private let messageLabel = NSTextField(labelWithString: "")
+    private let activeAreaGuide = NSLayoutGuide()
+    private var activeAreaHeightConstraint: NSLayoutConstraint?
     private var hideTimer: DispatchWorkItem?
     private var presentGeneration: UInt64 = 0
 
     static let wavePillSize = NSSize(width: 112, height: 28)
-    private let messagePillSize = NSSize(width: 340, height: 42)
+    static let messagePillSize = NSSize(width: 340, height: 42)
 
     func showListening() {
         hideTimer?.cancel()
         hideTimer = nil
 
         let panel = ensurePanel()
+        let wasVisible = panel.isVisible
         messageLabel.isHidden = true
         waveformView.isHidden = false
         waveformView.setMode(.listening)
 
-        resizeAndPosition(panel, to: Self.wavePillSize)
-        presentPanel(panel)
+        let layout = applyLayout(for: .wave, on: panel)
+        presentPanel(panel, layout: layout, wasVisible: wasVisible)
     }
 
     func updateAudioMetrics(_ metrics: DictationAudioMeter.Metrics) {
@@ -460,23 +645,25 @@ final class DictationOverlayPanel {
         hideTimer = nil
 
         let panel = ensurePanel()
+        let wasVisible = panel.isVisible
         messageLabel.isHidden = true
         waveformView.isHidden = false
         waveformView.setMode(.transcribing)
 
-        resizeAndPosition(panel, to: Self.wavePillSize)
-        presentPanel(panel)
+        let layout = applyLayout(for: .wave, on: panel)
+        presentPanel(panel, layout: layout, wasVisible: wasVisible)
     }
 
     func showTemporaryMessage(_ message: String) {
         let panel = ensurePanel()
+        let wasVisible = panel.isVisible
         waveformView.setMode(.idle)
         waveformView.isHidden = true
         messageLabel.stringValue = message
         messageLabel.isHidden = false
 
-        resizeAndPosition(panel, to: messagePillSize)
-        presentPanel(panel)
+        let layout = applyLayout(for: .message, on: panel)
+        presentPanel(panel, layout: layout, wasVisible: wasVisible)
 
         hideTimer?.cancel()
         let item = DispatchWorkItem { [weak self] in
@@ -493,35 +680,89 @@ final class DictationOverlayPanel {
         presentGeneration &+= 1
         let hideGen = presentGeneration
         guard let panel, panel.isVisible else { return }
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.14
-            panel.animator().alphaValue = 0
-        }, completionHandler: { [weak self, weak panel] in
-            Task { @MainActor in
-                guard let self, self.presentGeneration == hideGen, let panel else { return }
-                panel.orderOut(nil)
+
+        if let layout = currentLayout, layout.isNotchAttached, let surfaceLayer = surfaceView.layer {
+            let fromTransform = surfaceLayer.presentation()?.transform ?? surfaceLayer.transform
+            let toTransform = CATransform3DMakeTranslation(0, layout.slideOffset, 0)
+            surfaceLayer.removeAllAnimations()
+
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { [weak self, weak panel, weak surfaceLayer] in
+                Task { @MainActor in
+                    guard let self, self.presentGeneration == hideGen, let panel else { return }
+                    panel.orderOut(nil)
+                    surfaceLayer?.removeAllAnimations()
+                    surfaceLayer?.transform = CATransform3DIdentity
+                }
             }
-        })
+            let anim = CABasicAnimation(keyPath: "transform")
+            anim.fromValue = NSValue(caTransform3D: fromTransform)
+            anim.toValue = NSValue(caTransform3D: toTransform)
+            anim.duration = 0.11
+            anim.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            surfaceLayer.transform = toTransform
+            surfaceLayer.add(anim, forKey: "notchSlide")
+            CATransaction.commit()
+        } else {
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.10
+                panel.animator().alphaValue = 0
+            }, completionHandler: { [weak self, weak panel] in
+                Task { @MainActor in
+                    guard let self, self.presentGeneration == hideGen, let panel else { return }
+                    panel.orderOut(nil)
+                }
+            })
+        }
     }
 
-    private func presentPanel(_ panel: NSPanel) {
+    private func presentPanel(_ panel: NSPanel, layout: DictationOverlayLayout, wasVisible: Bool) {
         presentGeneration &+= 1
-        if !panel.isVisible {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0
-                panel.animator().alphaValue = 0
-            }
-            panel.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.16
-                panel.animator().alphaValue = 1
+
+        if layout.isNotchAttached, let surfaceLayer = surfaceView.layer {
+            panel.alphaValue = 1
+            surfaceLayer.removeAllAnimations()
+
+            if !wasVisible {
+                let startTransform = CATransform3DMakeTranslation(0, layout.slideOffset, 0)
+                surfaceLayer.transform = startTransform
+                panel.orderFrontRegardless()
+
+                let anim = CASpringAnimation(keyPath: "transform")
+                anim.fromValue = NSValue(caTransform3D: startTransform)
+                anim.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+                anim.mass = 0.7
+                anim.stiffness = 950
+                anim.damping = 52
+                anim.initialVelocity = 0
+                anim.duration = anim.settlingDuration
+                surfaceLayer.transform = CATransform3DIdentity
+                surfaceLayer.add(anim, forKey: "notchSlide")
+            } else {
+                surfaceLayer.transform = CATransform3DIdentity
+                panel.orderFrontRegardless()
             }
         } else {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0
-                panel.animator().alphaValue = 1
+            surfaceView.layer?.removeAllAnimations()
+            surfaceView.layer?.transform = CATransform3DIdentity
+
+            if !wasVisible {
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0
+                    panel.animator().alphaValue = 0
+                }
+                panel.orderFrontRegardless()
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.10
+                    panel.animator().alphaValue = 1
+                }
+            } else {
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0
+                    panel.animator().alphaValue = 1
+                }
+                panel.orderFrontRegardless()
             }
-            panel.orderFrontRegardless()
         }
     }
 
@@ -543,53 +784,88 @@ final class DictationOverlayPanel {
         newPanel.ignoresMouseEvents = true
         newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
 
-        let container = NSVisualEffectView(frame: NSRect(origin: .zero, size: Self.wavePillSize))
-        container.material = .hudWindow
-        container.blendingMode = .behindWindow
-        container.state = .active
-        container.wantsLayer = true
-        container.layer?.cornerRadius = Self.wavePillSize.height / 2
-        container.layer?.masksToBounds = true
-        container.layer?.borderWidth = 0
-        container.layer?.borderColor = nil
+        let rootView = NSView(frame: NSRect(origin: .zero, size: Self.wavePillSize))
+        rootView.wantsLayer = true
+        rootView.layer?.backgroundColor = NSColor.clear.cgColor
+        rootView.layer?.masksToBounds = true
 
+        surfaceView.translatesAutoresizingMaskIntoConstraints = false
         waveformView.translatesAutoresizingMaskIntoConstraints = false
 
         messageLabel.font = .systemFont(ofSize: 13, weight: .medium)
-        messageLabel.textColor = .labelColor
+        messageLabel.textColor = .white
         messageLabel.alignment = .center
         messageLabel.lineBreakMode = .byTruncatingTail
         messageLabel.maximumNumberOfLines = 1
         messageLabel.isHidden = true
         messageLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        container.addSubview(waveformView)
-        container.addSubview(messageLabel)
+        rootView.addSubview(surfaceView)
+        surfaceView.addLayoutGuide(activeAreaGuide)
+        surfaceView.addSubview(waveformView)
+        surfaceView.addSubview(messageLabel)
+
+        let heightConstraint = activeAreaGuide.heightAnchor.constraint(equalToConstant: Self.wavePillSize.height)
+        activeAreaHeightConstraint = heightConstraint
 
         NSLayoutConstraint.activate([
-            waveformView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            waveformView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            waveformView.topAnchor.constraint(equalTo: container.topAnchor),
-            waveformView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            surfaceView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
+            surfaceView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
+            surfaceView.topAnchor.constraint(equalTo: rootView.topAnchor),
+            surfaceView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
 
-            messageLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
-            messageLabel.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
-            messageLabel.centerYAnchor.constraint(equalTo: container.centerYAnchor)
+            activeAreaGuide.leadingAnchor.constraint(equalTo: surfaceView.leadingAnchor),
+            activeAreaGuide.trailingAnchor.constraint(equalTo: surfaceView.trailingAnchor),
+            activeAreaGuide.bottomAnchor.constraint(equalTo: surfaceView.bottomAnchor),
+            heightConstraint,
+
+            waveformView.leadingAnchor.constraint(equalTo: activeAreaGuide.leadingAnchor),
+            waveformView.trailingAnchor.constraint(equalTo: activeAreaGuide.trailingAnchor),
+            waveformView.topAnchor.constraint(equalTo: activeAreaGuide.topAnchor),
+            waveformView.bottomAnchor.constraint(equalTo: activeAreaGuide.bottomAnchor),
+
+            messageLabel.leadingAnchor.constraint(equalTo: activeAreaGuide.leadingAnchor, constant: 16),
+            messageLabel.trailingAnchor.constraint(equalTo: activeAreaGuide.trailingAnchor, constant: -16),
+            messageLabel.centerYAnchor.constraint(equalTo: activeAreaGuide.centerYAnchor)
         ])
 
-        newPanel.contentView = container
+        newPanel.contentView = rootView
         self.panel = newPanel
         return newPanel
     }
 
-    private func resizeAndPosition(_ panel: NSPanel, to size: NSSize) {
-        panel.contentView?.layer?.cornerRadius = size.height / 2
+    private func applyLayout(for mode: DictationOverlayMode, on panel: NSPanel) -> DictationOverlayLayout {
         let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) })
             ?? NSScreen.main
             ?? NSScreen.screens.first
-        guard let frame = screen?.visibleFrame else { return }
-        let x = frame.midX - size.width / 2
-        let y = frame.maxY - size.height - 24
-        panel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
+
+        let style = SettingsManager.shared.dictationOverlayStyle
+        let layout: DictationOverlayLayout
+        if let screen {
+            let notch = DictationNotchGeometry.from(screen: screen)
+            layout = DictationOverlayLayout.compute(
+                mode: mode,
+                visibleFrame: screen.visibleFrame,
+                notch: notch,
+                style: style
+            )
+        } else {
+            let fallbackVisible = NSRect(origin: .zero, size: NSSize(width: 1440, height: 900))
+            layout = DictationOverlayLayout.compute(
+                mode: mode,
+                visibleFrame: fallbackVisible,
+                notch: nil,
+                style: style
+            )
+        }
+
+        currentLayout = layout
+        panel.level = layout.isNotchAttached ? .statusBar : .floating
+        panel.hasShadow = !layout.isNotchAttached
+        panel.setFrame(layout.panelFrame, display: true)
+        surfaceView.configure(cornerRadius: layout.cornerRadius, roundTopCorners: !layout.isNotchAttached)
+        activeAreaHeightConstraint?.constant = layout.activeAreaHeight
+        panel.contentView?.layoutSubtreeIfNeeded()
+        return layout
     }
 }

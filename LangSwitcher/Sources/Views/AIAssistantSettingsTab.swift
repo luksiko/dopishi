@@ -370,15 +370,27 @@ struct AIAssistantSettingsTab: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    Picker(l10n.t("ai.predictive.wordCount"), selection: $settingsManager.aiMaxContinuationWords) {
-                        Text(l10n.t("ai.predictive.currentWordOnly")).tag(1)
-                        Text(String(format: l10n.t("ai.predictive.words"), 2)).tag(2)
-                        Text(String(format: l10n.t("ai.predictive.words"), 3)).tag(3)
-                        Text(String(format: l10n.t("ai.predictive.words"), 4)).tag(4)
-                        Text(String(format: l10n.t("ai.predictive.wordsPro"), 8)).tag(8)
-                        Text(String(format: l10n.t("ai.predictive.wordsPro"), 15)).tag(15)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(l10n.t("ai.predictive.wordCount"))
+                            Spacer()
+                            Text(continuationLengthLabel(settingsManager.aiMaxContinuationWords))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Picker(l10n.t("ai.predictive.wordCount"), selection: $settingsManager.aiMaxContinuationWords) {
+                            Text("1").tag(1)
+                            Text("2").tag(2)
+                            Text("3").tag(3)
+                            Text("4").tag(4)
+                            Text(String(format: l10n.t("ai.predictive.wordsPro"), 8)).tag(8)
+                            Text(String(format: l10n.t("ai.predictive.wordsPro"), 15)).tag(15)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: .infinity)
                     }
-                    .pickerStyle(.segmented)
                     .padding(.top, 4)
 
                     if settingsManager.aiMaxContinuationWords > 4 {
@@ -395,7 +407,7 @@ struct AIAssistantSettingsTab: View {
                         HStack {
                             Text(l10n.t("ai.predictive.debounceDelay"))
                             Spacer()
-                            Text("\(Int(settingsManager.aiDebounceDelay * 1000)) \(l10n.t("common.ms"))")
+                            Text("\(Int((settingsManager.aiDebounceDelay * 1000).rounded())) \(l10n.t("common.ms"))")
                                 .font(.subheadline)
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
@@ -406,6 +418,8 @@ struct AIAssistantSettingsTab: View {
                             in: 0.15...1.0,
                             step: 0.05
                         )
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity)
 
                         HStack {
                             Text(l10n.t("ai.predictive.fast"))
@@ -1104,6 +1118,17 @@ struct AIAssistantSettingsTab: View {
             if settingsManager.customModelPath.isEmpty {
                 settingsManager.selectedModelId = modelManager.currentModel.id
             }
+        }
+    }
+
+    private func continuationLengthLabel(_ words: Int) -> String {
+        switch words {
+        case 1:
+            return l10n.t("ai.predictive.currentWordOnly")
+        case 8, 15:
+            return String(format: l10n.t("ai.predictive.wordsPro"), words)
+        default:
+            return String(format: l10n.t("ai.predictive.words"), words)
         }
     }
 

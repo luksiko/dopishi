@@ -2419,4 +2419,21 @@ final class AuxiliaryHUDInterceptionTests: XCTestCase {
         wait(for: [exp], timeout: 1.0)
         XCTAssertEqual(pasteboard.string(forType: .string), "previous-user-copy")
     }
+
+    func testShouldUseDirectTypingForBackspaceReplacement() {
+        XCTAssertTrue(AccessibilityService.shouldUseDirectTypingForBackspaceReplacement("Исправлено "))
+        XCTAssertTrue(AccessibilityService.shouldUseDirectTypingForBackspaceReplacement("Это "))
+        XCTAssertFalse(AccessibilityService.shouldUseDirectTypingForBackspaceReplacement(""))
+        XCTAssertFalse(AccessibilityService.shouldUseDirectTypingForBackspaceReplacement("Исправлено\n"))
+        XCTAssertFalse(AccessibilityService.shouldUseDirectTypingForBackspaceReplacement("line1\rline2"))
+        XCTAssertFalse(AccessibilityService.shouldUseDirectTypingForBackspaceReplacement(String(repeating: "а", count: 65)))
+    }
+
+    func testDefaultPasteboardRestoreDwellExceedsElectronPasteLatency() {
+        XCTAssertGreaterThanOrEqual(
+            AccessibilityService.defaultPasteboardRestoreDwell,
+            0.8,
+            "Default clipboard restore dwell must exceed observed 280-404ms Electron/Chromium paste latency"
+        )
+    }
 }

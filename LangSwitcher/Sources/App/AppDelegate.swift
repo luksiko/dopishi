@@ -811,7 +811,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     
     private func playFeedback() {
         if settingsManager.playSounds {
-            NSSound(named: .init("Tink"))?.play()
+            settingsManager.playConversionFeedbackSound()
         }
     }
     

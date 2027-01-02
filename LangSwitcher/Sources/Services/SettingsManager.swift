@@ -273,8 +273,35 @@ final class SettingsManager: ObservableObject {
         didSet { defaults.set(playSounds, forKey: Keys.playSounds) }
     }
 
+    @Published var playSoundVolume: Double {
+        didSet { defaults.set(playSoundVolume, forKey: Keys.playSoundVolume) }
+    }
+
     @Published var dictationPlaySounds: Bool {
         didSet { defaults.set(dictationPlaySounds, forKey: Keys.dictationPlaySounds) }
+    }
+
+    @Published var dictationSoundVolume: Double {
+        didSet { defaults.set(dictationSoundVolume, forKey: Keys.dictationSoundVolume) }
+    }
+
+    static func clampedSoundVolume(_ value: Double) -> Float {
+        Float(min(1.0, max(0.0, value)))
+    }
+
+    @MainActor func playConversionFeedbackSound() {
+        guard let sound = NSSound(named: .init("Tink")) else { return }
+        sound.volume = Self.clampedSoundVolume(playSoundVolume)
+        sound.stop()
+        sound.play()
+    }
+
+    @Published var dictationSoundPreset: DictationSoundPreset {
+        didSet { defaults.set(dictationSoundPreset.rawValue, forKey: Keys.dictationSoundPreset) }
+    }
+
+    @Published var dictationOverlayStyle: DictationOverlayStyle {
+        didSet { defaults.set(dictationOverlayStyle.rawValue, forKey: Keys.dictationOverlayStyle) }
     }
     
     @Published var smartConversionMode: SmartConversionMode {
@@ -941,11 +968,15 @@ final class SettingsManager: ObservableObject {
         static let dictationKeepInClipboard = "dictationKeepInClipboard"
         static let dictationEngineMode = "dictationEngineMode"
         static let dictationPlaySounds = "dictationPlaySounds"
+        static let dictationSoundVolume = "dictationSoundVolume"
+        static let dictationSoundPreset = "dictationSoundPreset"
+        static let dictationOverlayStyle = "dictationOverlayStyle"
         static let hotkeyKeyCode = "hotkeyKeyCode"
         static let hotkeyModifiers = "hotkeyModifiers"
         static let launchAtLogin = "launchAtLogin"
         static let showNotifications = "showNotifications"
         static let playSounds = "playSounds"
+        static let playSoundVolume = "playSoundVolume"
         static let smartConversionMode = "smartConversionMode"
         static let layoutSwitchMode = "layoutSwitchMode"
         static let conversionCount = "conversionCount"
@@ -1079,7 +1110,15 @@ final class SettingsManager: ObservableObject {
         }
         self.showNotifications = defaults.object(forKey: Keys.showNotifications) as? Bool ?? true
         self.playSounds = defaults.object(forKey: Keys.playSounds) as? Bool ?? true
+        let savedPlaySoundVolume = defaults.object(forKey: Keys.playSoundVolume) as? Double ?? 0.7
+        self.playSoundVolume = min(1.0, max(0.0, savedPlaySoundVolume))
         self.dictationPlaySounds = defaults.object(forKey: Keys.dictationPlaySounds) as? Bool ?? true
+        let savedDictationSoundVolume = defaults.object(forKey: Keys.dictationSoundVolume) as? Double ?? 0.7
+        self.dictationSoundVolume = min(1.0, max(0.0, savedDictationSoundVolume))
+        let savedDictationSoundPreset = defaults.string(forKey: Keys.dictationSoundPreset)
+        self.dictationSoundPreset = savedDictationSoundPreset.flatMap { DictationSoundPreset(rawValue: $0) } ?? .dictation
+        let savedDictationOverlayStyle = defaults.string(forKey: Keys.dictationOverlayStyle)
+        self.dictationOverlayStyle = savedDictationOverlayStyle.flatMap { DictationOverlayStyle(rawValue: $0) } ?? .notch
         let savedSmartMode = defaults.object(forKey: Keys.smartConversionMode) as? Int
         self.smartConversionMode = SmartConversionMode(rawValue: savedSmartMode ?? 1) ?? .greedyLine // Default: greedy
         

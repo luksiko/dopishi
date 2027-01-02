@@ -59,6 +59,98 @@ enum DictationActivationMode: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+enum DictationSoundPreset: String, CaseIterable, Identifiable, Codable {
+    case dictation = "dictation"
+    case microphone = "microphone"
+    case keyboard = "keyboard"
+    case thock = "thock"
+    case hexKalimba = "hexKalimba"
+    case riseAndFall = "riseAndFall"
+    case woodClick = "woodClick"
+    case crispClick = "crispClick"
+    case tactile = "tactile"
+    case keyClick = "keyClick"
+    case soft = "soft"
+
+    var id: String { rawValue }
+
+    @MainActor var displayName: String {
+        let l10n = LocalizationManager.shared
+        switch self {
+        case .dictation: return l10n.t("dictation.soundPreset.dictation")
+        case .microphone: return l10n.t("dictation.soundPreset.microphone")
+        case .keyboard: return l10n.t("dictation.soundPreset.keyboard")
+        case .thock: return l10n.t("dictation.soundPreset.thock")
+        case .hexKalimba: return l10n.t("dictation.soundPreset.hexKalimba")
+        case .riseAndFall: return l10n.t("dictation.soundPreset.riseAndFall")
+        case .woodClick: return l10n.t("dictation.soundPreset.woodClick")
+        case .crispClick: return l10n.t("dictation.soundPreset.crispClick")
+        case .tactile: return l10n.t("dictation.soundPreset.tactile")
+        case .keyClick: return l10n.t("dictation.soundPreset.keyClick")
+        case .soft: return l10n.t("dictation.soundPreset.soft")
+        }
+    }
+
+    func soundSource(isStart: Bool) -> (bundleResource: String?, filePath: String?, named: String) {
+        switch self {
+        case .dictation:
+            return (
+                nil,
+                isStart
+                    ? "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/begin_record.caf"
+                    : "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/end_record.caf",
+                isStart ? "Tink" : "Pop"
+            )
+        case .microphone:
+            return (
+                nil,
+                isStart
+                    ? "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/mic_unmute.caf"
+                    : "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/mic_mute.caf",
+                isStart ? "Tink" : "Pop"
+            )
+        case .keyboard:
+            return (isStart ? "hex_keyboard_down" : "hex_keyboard_up", nil, isStart ? "Tink" : "Pop")
+        case .thock:
+            return (isStart ? "hex_thock_down" : "hex_thock_up", nil, isStart ? "Tink" : "Pop")
+        case .hexKalimba:
+            return (isStart ? "hex_kalimba_start" : "hex_kalimba_stop", nil, isStart ? "Tink" : "Pop")
+        case .riseAndFall:
+            return (isStart ? "hex_rise_start" : "hex_fall_stop", nil, isStart ? "Tink" : "Pop")
+        case .woodClick:
+            return (isStart ? "hex_wood_start" : "hex_wood_stop", nil, isStart ? "Tink" : "Pop")
+        case .crispClick:
+            return (isStart ? "hex_click_start" : "hex_click_stop", nil, isStart ? "Tink" : "Pop")
+        case .tactile:
+            return (nil, nil, isStart ? "Tink" : "Pop")
+        case .keyClick:
+            return (nil, nil, isStart ? "Morse" : "Pop")
+        case .soft:
+            return (nil, nil, isStart ? "Bottle" : "Pop")
+        }
+    }
+
+    func loadSound(isStart: Bool) -> NSSound? {
+        let source = soundSource(isStart: isStart)
+        if let resource = source.bundleResource,
+           let url = Bundle.main.url(forResource: resource, withExtension: "wav", subdirectory: "Sounds"),
+           let sound = NSSound(contentsOf: url, byReference: true) {
+            sound.volume = 0.75
+            return sound
+        }
+        if let path = source.filePath,
+           let sound = NSSound(contentsOfFile: path, byReference: true) {
+            sound.volume = 0.65
+            return sound
+        }
+        if let sound = NSSound(named: NSSound.Name(source.named)) {
+            sound.volume = 0.65
+            return sound
+        }
+        return nil
+    }
+}
+
 // MARK: - Dictation Punctuation Guard
 
 enum DictationPunctuationGuard {
@@ -1792,32 +1884,50 @@ final class DictationService {
 
     // MARK: - Feedback Sound
 
-    private lazy var beginFeedbackSound: NSSound? = Self.loadFeedbackSound(isStart: true)
-    private lazy var endFeedbackSound: NSSound? = Self.loadFeedbackSound(isStart: false)
+    private var cachedFeedbackSounds: [DictationSoundPreset: (start: NSSound?, end: NSSound?)] = [:]
+    private static var previewWorkItem: DispatchWorkItem?
+    private static var activePreviewSound: NSSound?
 
-    static func shouldPlayFeedbackSound(playSounds: Bool, dictationPlaySounds: Bool = true) -> Bool {
-        playSounds && dictationPlaySounds
+    static func shouldPlayFeedbackSound(dictationPlaySounds: Bool) -> Bool {
+        dictationPlaySounds
     }
 
-    private static func loadFeedbackSound(isStart: Bool) -> NSSound? {
-        let soundPath = isStart
-            ? "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/begin_record.caf"
-            : "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/end_record.caf"
-        if let sound = NSSound(contentsOfFile: soundPath, byReference: true) {
-            sound.volume = 0.5
-            return sound
+    @MainActor static func previewSoundPreset(_ preset: DictationSoundPreset, volume: Double? = nil) {
+        previewWorkItem?.cancel()
+        activePreviewSound?.stop()
+        let resolvedVolume = SettingsManager.clampedSoundVolume(volume ?? SettingsManager.shared.dictationSoundVolume)
+        let startSound = preset.loadSound(isStart: true)
+        startSound?.volume = resolvedVolume
+        activePreviewSound = startSound
+        startSound?.play()
+
+        let workItem = DispatchWorkItem {
+            activePreviewSound?.stop()
+            let endSound = preset.loadSound(isStart: false)
+            endSound?.volume = resolvedVolume
+            activePreviewSound = endSound
+            endSound?.play()
         }
-        return NSSound(named: isStart ? "Tink" : "Pop")
+        previewWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32, execute: workItem)
     }
 
     private func playFeedbackSound(isStart: Bool) {
         guard Self.shouldPlayFeedbackSound(
-            playSounds: SettingsManager.shared.playSounds,
             dictationPlaySounds: SettingsManager.shared.dictationPlaySounds
         ) else {
             return
         }
-        let sound = isStart ? beginFeedbackSound : endFeedbackSound
+        let preset = SettingsManager.shared.dictationSoundPreset
+        let pair: (start: NSSound?, end: NSSound?)
+        if let cached = cachedFeedbackSounds[preset] {
+            pair = cached
+        } else {
+            pair = (start: preset.loadSound(isStart: true), end: preset.loadSound(isStart: false))
+            cachedFeedbackSounds[preset] = pair
+        }
+        let sound = isStart ? pair.start : pair.end
+        sound?.volume = SettingsManager.clampedSoundVolume(SettingsManager.shared.dictationSoundVolume)
         sound?.stop()
         sound?.play()
     }

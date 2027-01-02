@@ -670,12 +670,38 @@ final class AccessibilityService {
         )
     }
 
-    /// Replaces trailing text using synthetic Backspace strokes followed by clipboard paste.
-    /// Used as a universal hardware-level fallback when Accessibility API cannot manipulate selection directly
-    /// (e.g. Electron apps, Chromium contenteditable web inputs, chat boxes).
+    /// Returns true when `replaceWithBackspaces` can inject text via synthetic
+    /// Unicode keystrokes instead of touching the clipboard. Single-line short
+    /// replacements (e.g. auto-capitalization or word layout fixes) avoid the
+    /// Electron/Chromium Cmd+V vs. clipboard-restore race entirely.
+    static func shouldUseDirectTypingForBackspaceReplacement(_ replacement: String) -> Bool {
+        !replacement.isEmpty
+            && replacement.count <= 64
+            && !replacement.contains("\n")
+            && !replacement.contains("\r")
+    }
+
+    /// Replaces trailing text using synthetic Backspace strokes followed by either
+    /// direct Unicode typing (for short single-line text, avoiding clipboard races)
+    /// or clipboard paste (for multi-line/long text).
     func replaceWithBackspaces(count: Int, replacement: String, completion: ((Bool) -> Void)? = nil) {
         guard count > 0, !replacement.isEmpty else {
             completion?(false)
+            return
+        }
+
+        let delay = max(0.045, Double(count) * 0.008 + 0.02)
+
+        if Self.shouldUseDirectTypingForBackspaceReplacement(replacement) {
+            for _ in 0..<count {
+                simulateKeystroke(virtualKey: 0x33) // Backspace key
+            }
+
+            enqueuePendingBackspacePaste(delay: delay) { [weak self] in
+                guard let self else { completion?(false); return }
+                self.typeTextDirectly(replacement)
+                completion?(true)
+            }
             return
         }
 
@@ -690,21 +716,24 @@ final class AccessibilityService {
             simulateKeystroke(virtualKey: 0x33) // Backspace key
         }
 
-        let delay = max(0.045, Double(count) * 0.008 + 0.02)
         enqueuePendingBackspacePaste(delay: delay) { [weak self] in
             guard let self else { completion?(false); return }
             if prepared.prependLeadingSpace {
                 self.simulateKeystroke(virtualKey: 0x31)
             }
             self.simulatePaste()
+            let pastePostedAt = ProcessInfo.processInfo.systemUptime
             if prepared.appendTrailingSpace {
                 self.simulateKeystroke(virtualKey: 0x31) // Space key
             }
             completion?(true)
 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                TransientPasteboard.restoreIfUnchanged(savedContents, expectedChangeCount: revision, pasteboard: pasteboard)
-            }
+            Self.schedulePasteboardRestore(
+                savedContents,
+                expectedChangeCount: revision,
+                postedAt: pastePostedAt,
+                pasteboard: pasteboard
+            )
         }
     }
 
@@ -790,6 +819,11 @@ final class AccessibilityService {
         TransientPasteboard.snapshot()
     }
 
+    /// Default time to keep a replacement string on the pasteboard after `Cmd+V`.
+    /// Electron/Chromium apps (e.g. ChatGPT) were observed reading the pasteboard
+    /// 280–404ms after the synthetic paste event was posted.
+    static let defaultPasteboardRestoreDwell: TimeInterval = 0.8
+
     /// Ensures the replacement text stays on the pasteboard for at least `minDwell`
     /// seconds after `Cmd+V` is posted so async editors (Electron, Chromium, WebKit,
     /// Terminal) never read back the restored previous clipboard contents.
@@ -797,7 +831,7 @@ final class AccessibilityService {
         _ snapshot: [[(NSPasteboard.PasteboardType, Data)]],
         expectedChangeCount: Int,
         postedAt: TimeInterval,
-        minDwell: TimeInterval = 0.25,
+        minDwell: TimeInterval = defaultPasteboardRestoreDwell,
         pasteboard: NSPasteboard = .general
     ) {
         let elapsed = ProcessInfo.processInfo.systemUptime - postedAt
